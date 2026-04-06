@@ -1,0 +1,515 @@
+---
+title: 'Types'
+description: 'Primitive types, strings, arrays, maps, enums, sum types, and type aliases in V.'
+---
+
+## Primitive types
+
+```v
+bool
+
+string
+
+i8    i16  int  i64      // signed integers
+u8    u16  u32  u64      // unsigned integers
+
+rune // Unicode code point (alias for u32)
+
+f32 f64
+
+isize, usize // platform-dependent pointer-sized integers
+
+voidptr // for C interoperability
+```
+
+<Note>
+Unlike C and Go, `int` in V is **always 32 bits**, regardless of the platform.
+</Note>
+
+### Automatic type promotion
+
+Small primitive types can be automatically promoted when used with a larger type, as long as no information is lost:
+
+```v
+u := u16(12)
+v := 13 + u    // v is u16 — no promotion
+x := f32(45.6)
+y := x + 3.14  // y is f32 — no promotion
+a := 75        // a is int (default for int literal)
+b := 14.7      // b is f64 (default for float literal)
+c := u + a     // c is int — u is promoted
+d := b + x     // d is f64 — x is promoted
+```
+
+Promotion chain: `i8 → i16 → int → i64 → f64` and `u8 → u16 → u32 → u64`.
+
+## Numbers
+
+Integer literals default to `int`; float literals default to `f64`.
+
+```v
+a := 123       // int
+b := 0x7B      // hex
+c := 0b01111011 // binary
+d := 0o173     // octal
+```
+
+Use `_` as a visual separator:
+
+```v
+num        := 1_000_000
+float_num  := 3_122.55
+hexa       := 0xF_F
+```
+
+Explicit type casts:
+
+```v
+a := i64(123)
+b := u8(42)
+c := i16(12345)
+f := f32(3.14)
+```
+
+Float literals also accept scientific notation:
+
+```v
+f0 := 42e1   // 420
+f1 := 123e-2 // 1.23
+```
+
+## Strings
+
+Strings in V are UTF-8 encoded and **immutable** by default. Single and double quotes are both valid; `vfmt` normalizes to single quotes.
+
+```v
+s := 'hello 🌎'
+assert s.len == 10     // length in bytes, not characters
+
+name := 'Bob'
+assert name[0] == u8(66)  // indexing yields a byte (u8)
+assert name[1..3] == 'ob' // slicing yields a string
+```
+
+<Note>
+String indexing returns a `u8` (byte), not a rune. Use `.runes()` to work with Unicode code points.
+</Note>
+
+### String interpolation
+
+Use `${}` to embed expressions directly in string literals:
+
+```v
+name := 'Bob'
+println('Hello, ${name}!')       // Hello, Bob!
+println('age > 13: ${age > 13}') // expressions work too
+```
+
+Format specifiers follow the `${varname:[flags][width][.precision][type]}` pattern:
+
+```v
+x := 123.4567
+println('[${x:.2}]')       // [123.46]
+println('[${x:10}]')       // [   123.457]
+println('[${int(x):010}]') // [0000000123]
+println('[${int(x):b}]')   // [1111011]
+println('[${int(x):X}]')   // [7B]
+```
+
+### String operators
+
+```v
+name  := 'Bob'
+bobby := name + 'by' // concatenation
+mut s := 'hello '
+s += 'world'         // append
+println(s)           // "hello world"
+```
+
+You cannot concatenate an integer directly to a string. Use interpolation or `.str()`:
+
+```v
+age := 12
+println('age = ${age}')        // preferred
+println('age = ' + age.str())  // also valid
+```
+
+### Raw strings
+
+Prepend `r` to suppress escape processing:
+
+```v
+s := r'hello\nworld' // the \n is kept as two characters
+println(s)           // "hello\nworld"
+```
+
+### String conversion
+
+```v
+s := '42'
+n := s.int() // 42
+
+assert '0xc3'.int() == 195
+assert '0b1111_0000_1010'.int() == 3850
+```
+
+### Runes
+
+A `rune` is a single Unicode code point (alias for `u32`). Use backtick literals:
+
+```v
+rocket := `🚀`
+assert rocket.str() == '🚀'
+assert rocket.bytes() == [u8(0xf0), 0x9f, 0x9a, 0x80]
+```
+
+Convert a string to its runes:
+
+```v
+hello := 'Hello World 👋'
+hello_runes := hello.runes()
+assert hello_runes.string() == hello
+```
+
+## Arrays
+
+Arrays are homogeneous, dynamically-sized collections. Elements are accessed by zero-based index.
+
+```v
+mut nums := [10, 20, 30]
+println(nums[0]) // 10
+nums[1] = 5
+println(nums)    // [10, 5, 30]
+```
+
+Append with `<<`:
+
+```v
+mut nums := [1, 2, 3]
+nums << 4
+nums << [5, 6, 7] // append another array
+println(nums)     // [1, 2, 3, 4, 5, 6, 7]
+```
+
+### Array initialization
+
+```v
+arr  := []int{len: 5, init: -1}     // [-1, -1, -1, -1, -1]
+nums := []int{cap: 1000}            // empty, capacity pre-allocated
+idx  := []int{len: 4, init: index}  // [0, 1, 2, 3]
+```
+
+`len` sets the number of initialized elements; `cap` reserves memory without initializing.
+
+### Array methods
+
+<AccordionGroup>
+  <Accordion title="filter and map">
+    ```v
+    nums := [1, 2, 3, 4, 5, 6]
+    even := nums.filter(it % 2 == 0)
+    println(even) // [2, 4, 6]
+
+    words := ['hello', 'world']
+    upper := words.map(it.to_upper())
+    println(upper) // ['HELLO', 'WORLD']
+    ```
+
+    `it` is the implicit variable for the current element. Both methods also accept explicit anonymous functions.
+
+    Methods can be chained:
+
+    ```v
+    files := ['pippo.jpg', '01.bmp', '_v.txt', 'img_02.jpg']
+    filtered := files.filter(it#[-4..].to_lower() == '.jpg').map(it.to_upper())
+    // ['PIPPO.JPG', 'IMG_02.JPG']
+    ```
+  </Accordion>
+
+  <Accordion title="any and all">
+    ```v
+    nums := [1, 2, 3]
+    println(nums.any(it == 2)) // true
+    println(nums.all(it >= 2)) // false
+    ```
+  </Accordion>
+
+  <Accordion title="sort">
+    ```v
+    mut numbers := [1, 3, 2]
+    numbers.sort()        // 1, 2, 3
+    numbers.sort(a > b)   // 3, 2, 1
+    ```
+
+    Sort by struct field using the implicit `a` and `b` variables:
+
+    ```v
+    struct User { age int; name string }
+
+    mut users := [User{21, 'Bob'}, User{20, 'Zarkon'}, User{25, 'Alice'}]
+    users.sort(a.age < b.age)    // ascending by age
+    users.sort(a.name > b.name)  // reverse alphabetical
+    ```
+  </Accordion>
+
+  <Accordion title="Other common methods">
+    | Method | Description |
+    |---|---|
+    | `a.clone()` | Deep copy |
+    | `a.reverse()` | New reversed array |
+    | `a.first()` / `a.last()` | First / last element |
+    | `a.pop()` | Remove and return last element |
+    | `a.insert(i, val)` | Insert at index |
+    | `a.prepend(val)` | Insert at start |
+    | `a.delete(i)` | Remove at index |
+    | `a.trim(n)` | Truncate to length n |
+    | `a.clear()` | Empty the array |
+    | `a.join(sep)` | Join strings with separator |
+    | `a.repeat(n)` | Concatenate n times |
+  </Accordion>
+</AccordionGroup>
+
+### Array slices
+
+```v
+nums := [0, 10, 20, 30, 40]
+println(nums[1..4]) // [10, 20, 30]
+println(nums[..4])  // [0, 10, 20, 30]
+println(nums[1..])  // [10, 20, 30, 40]
+```
+
+Negative-index slices use the `#` gate syntax:
+
+```v
+a := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+println(a#[-3..])    // [7, 8, 9]
+println(a#[..-3])    // [0, 1, 2, 3, 4, 5, 6]
+println(a#[-20..-8]) // [0, 1]
+```
+
+### Fixed-size arrays
+
+Fixed-size arrays live on the **stack**, making them more efficient than dynamic arrays for small, known-size buffers.
+
+```v
+mut fnums := [3]int{}  // fixed array of 3 ints
+fnums[0] = 1
+fnums[1] = 10
+fnums[2] = 100
+println(typeof(fnums).name) // [3]int
+
+fnums3 := [1, 10, 100]!    // shorthand for .to_fixed_size()
+
+anums := fnums[..]  // convert to dynamic array (copies data)
+```
+
+<Note>
+You cannot append to or shrink a fixed-size array. Most array methods are defined only for dynamic arrays. Convert with slicing (`arr[..]`) when you need them.
+</Note>
+
+## Maps
+
+Maps are hash tables with ordered insertion (like Python dicts).
+
+```v
+mut m := map[string]int{}
+m['one'] = 1
+m['two'] = 2
+println(m['one'])      // "1"
+println(m['bad_key'])  // "0" (zero value)
+println('bad_key' in m) // false
+println(m.keys())      // ['one', 'two']
+m.delete('two')
+```
+
+Map keys can be `string`, `rune`, integer, float, or `voidptr`.
+
+Short initialization syntax:
+
+```v
+numbers := {
+    'one': 1
+    'two': 2
+}
+```
+
+Handle missing keys with `or {}`:
+
+```v
+mm := map[string]int{}
+val := mm['bad_key'] or { panic('key not found') }
+```
+
+Or use `if` unwrapping to both check and retrieve:
+
+```v
+m := {'abc': 'def'}
+if v := m['abc'] {
+    println('found: ${v}')
+}
+```
+
+### Map update syntax
+
+Initialize a map from another map with selective overrides:
+
+```v
+const base_map = {
+    'a': 4
+    'b': 5
+}
+
+foo := {
+    ...base_map
+    'b': 88
+    'c': 99
+}
+println(foo) // {'a': 4, 'b': 88, 'c': 99}
+```
+
+## Type aliases
+
+```v
+type Decimal = f64
+
+amount := Decimal(0.0)
+```
+
+Type aliases allow creating distinct named types from existing ones. They are a special case of sum types with a single variant.
+
+## Enums
+
+Enums are groups of named integer constants. Values start at 0 and auto-increment.
+
+```v
+enum Color as u8 {
+    red   // 0
+    green // 1
+    blue  // 2
+}
+
+mut color := Color.red
+color = .green           // shorthand once type is known
+println(color)           // "green"
+println(int(color))      // 1
+```
+
+Enums can have custom integer values:
+
+```v
+enum Grocery {
+    apple
+    orange = 5
+    pear   // 6
+}
+```
+
+Match on enums exhaustively (no `else` needed when all variants are covered):
+
+```v
+match color {
+    .red   { println('red') }
+    .green { println('green') }
+    .blue  { println('blue') }
+}
+```
+
+Enums support methods:
+
+```v
+enum Cycle { one two three }
+
+fn (c Cycle) next() Cycle {
+    match c {
+        .one   { return .two }
+        .two   { return .three }
+        .three { return .one }
+    }
+}
+```
+
+Convert from value or string:
+
+```v
+println(Cycle.from(2)!)       // three
+println(Cycle.from('one')!)   // one
+println(Cycle.one.str())      // "one"
+```
+
+## Sum types
+
+A sum type can hold a value of any one of its listed variants at a time.
+
+```v
+struct Moon {}
+struct Mars {}
+struct Venus {}
+
+type World = Mars | Moon | Venus
+
+sum := World(Moon{})
+assert sum.type_name() == 'Moon'
+```
+
+Check and cast variants with `is` and `as`:
+
+```v
+mut w := World(Moon{})
+assert w is Moon
+w = Mars{}
+mars := w as Mars  // panics if w is not Mars
+```
+
+Use smart casting for safety — V automatically narrows the type inside the block:
+
+```v
+if w is Mars {
+    // w has type Mars here
+    println(w)
+}
+```
+
+Exhaustive `match` on sum types — no `else` needed:
+
+```v
+fn land(w World) {
+    match w {
+        Moon  {}               // no atmosphere
+        Mars  { open_parachutes(3) }
+        Venus { open_parachutes(1) }
+    }
+}
+```
+
+Sum types enable recursive data structures:
+
+```v
+struct Empty {}
+struct Node {
+    value f64
+    left  Tree
+    right Tree
+}
+type Tree = Empty | Node
+```
+
+## Option and Result types (introduction)
+
+`?Type` is an Option — it holds a value or `none`.
+`!Type` is a Result — it holds a value or an error.
+
+```v
+fn find(id int) ?string {
+    if id == 1 { return 'Alice' }
+    return none
+}
+
+fn fetch(url string) !string {
+    // returns error on failure
+    return error('not found')
+}
+```
+
+<Tip>
+Full coverage of `or {}` blocks, the `?` propagation operator, and custom error types is in [Error Handling](/language/error-handling).
+</Tip>

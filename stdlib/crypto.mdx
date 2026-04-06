@@ -1,0 +1,225 @@
+---
+title: "crypto — Cryptography"
+description: "Hashing, HMAC, password hashing, AES encryption, and cryptographically secure random values in V's crypto submodules."
+---
+
+## Overview
+
+V's `crypto` namespace provides a collection of cryptographic primitives as separate
+importable sub-modules. Each algorithm lives in its own package so you only pay for what
+you use.
+
+Available sub-modules:
+
+| Module | Purpose |
+|---|---|
+| `crypto.md5` | MD5 hashing (not cryptographically secure) |
+| `crypto.sha1` | SHA-1 hashing |
+| `crypto.sha256` | SHA-224 and SHA-256 hashing |
+| `crypto.sha512` | SHA-384 and SHA-512 hashing |
+| `crypto.sha3` | SHA-3 family |
+| `crypto.hmac` | HMAC message authentication |
+| `crypto.bcrypt` | Password hashing (bcrypt) |
+| `crypto.aes` | AES block cipher |
+| `crypto.rand` | Cryptographically secure random bytes |
+| `crypto.blake2b` / `crypto.blake2s` | BLAKE2 hashing |
+| `crypto.ed25519` | Ed25519 digital signatures |
+| `crypto.ecdsa` | ECDSA digital signatures |
+
+## crypto.md5
+
+<Warning>
+MD5 is cryptographically broken. Do not use it for security-sensitive purposes such as
+password storage or digital signatures. It is still useful for checksums and non-security
+fingerprinting.
+</Warning>
+
+```v
+import crypto.md5
+
+fn main() {
+    hash := md5.hexhash('hello')
+    println(hash) // 5d41402abc4b2a76b9719d911017c592
+
+    // using bytes
+    data := 'hello world'.bytes()
+    bytes := md5.sum(data)
+    println(bytes.hex()) // 5eb63bbbe01eeed093cb22bb8f5acdc3
+}
+```
+
+## crypto.sha256
+
+```v
+import crypto.sha256
+
+fn main() {
+    // quick one-liner
+    hash := sha256.hexhash('hello')
+    println(hash)
+    // 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+
+    // from bytes
+    data := 'hello world'.bytes()
+    bytes := sha256.sum256(data)
+    println(bytes.hex())
+}
+```
+
+### Incremental (streaming) hash
+
+```v
+import crypto.sha256
+
+fn main() {
+    mut d := sha256.new()
+    d.write('hello '.bytes()) or { panic(err) }
+    d.write('world'.bytes())  or { panic(err) }
+    result := d.sum([])
+    println(result.hex())
+}
+```
+
+## crypto.sha512
+
+```v
+import crypto.sha512
+
+fn main() {
+    hash := sha512.sum512('hello world'.bytes())
+    println(hash.hex())
+
+    hash384 := sha512.sum384('hello world'.bytes())
+    println(hash384.hex())
+}
+```
+
+## crypto.hmac
+
+HMAC authenticates a message with a shared secret key. Pass any hash function from the
+crypto sub-modules as the `hash_func` parameter.
+
+```v
+import crypto.hmac
+import crypto.sha256
+
+fn main() {
+    key  := 'secret-key'.bytes()
+    data := 'message to authenticate'.bytes()
+
+    mac := hmac.new(key, data, sha256.sum256, sha256.block_size)
+    println(mac.hex())
+}
+```
+
+### Constant-time comparison
+
+Always use `hmac.equal` (not `==`) to compare MACs to avoid timing attacks:
+
+```v
+import crypto.hmac
+import crypto.sha256
+
+fn main() {
+    key   := 'secret'.bytes()
+    data  := 'payload'.bytes()
+
+    mac1 := hmac.new(key, data, sha256.sum256, sha256.block_size)
+    mac2 := hmac.new(key, data, sha256.sum256, sha256.block_size)
+
+    if hmac.equal(mac1, mac2) {
+        println('MACs match')
+    }
+}
+```
+
+## crypto.bcrypt
+
+Use bcrypt for password hashing. It is deliberately slow to resist brute-force attacks.
+
+```v
+import crypto.bcrypt
+
+fn main() {
+    password := 'my-secure-password'.bytes()
+
+    // hash with default cost (10)
+    hashed := bcrypt.generate_from_password(password, bcrypt.default_cost) or { panic(err) }
+    println(hashed)
+
+    // verify a password against a stored hash
+    bcrypt.compare_hash_and_password(password, hashed.bytes()) or {
+        println('password does not match')
+        return
+    }
+    println('password verified!')
+}
+```
+
+Cost constants: `bcrypt.min_cost` (4), `bcrypt.default_cost` (10), `bcrypt.max_cost` (31).
+Higher cost = slower hash = more brute-force resistant.
+
+## crypto.aes
+
+AES is a symmetric block cipher. Use it with a cipher mode such as CBC or CTR.
+
+```v
+import crypto.aes
+import crypto.cipher
+
+fn main() {
+    // AES-128 requires a 16-byte key; AES-256 requires a 32-byte key
+    key := '0123456789abcdef'.bytes() // 16 bytes = AES-128
+
+    block := aes.new_cipher(key) or { panic(err) }
+
+    plaintext  := 'hello, world!!!!' // must be 16 bytes (one AES block)
+    mut dst    := []u8{len: 16}
+
+    block.encrypt(mut dst, plaintext.bytes())
+    println('encrypted: ${dst.hex()}')
+
+    mut dec := []u8{len: 16}
+    block.decrypt(mut dec, dst)
+    println('decrypted: ${dec.bytestr()}')
+}
+```
+
+<Note>
+Raw AES block encryption operates on exactly one 16-byte block. For variable-length data,
+use a cipher mode from `crypto.cipher` (CBC, CTR, GCM, etc.).
+</Note>
+
+## crypto.rand
+
+Generate cryptographically secure random bytes and integers.
+
+```v
+import crypto.rand
+
+fn main() {
+    // 32 random bytes
+    bytes := rand.bytes(32) or { panic(err) }
+    println(bytes.hex())
+
+    // random integer in [0, n)
+    n := rand.intn(100) or { panic(err) }
+    println(n)
+}
+```
+
+<Tip>
+For non-security use cases (games, simulations, shuffling), use the `rand` module from
+the standard library (`import rand`) which provides a faster, seeded PRNG with a richer API.
+`crypto.rand` is specifically for security-sensitive randomness.
+</Tip>
+
+## Choosing the right hash
+
+| Use case | Recommended |
+|---|---|
+| Password storage | `crypto.bcrypt` |
+| Data integrity / checksums | `crypto.sha256` or `crypto.blake2b` |
+| Message authentication | `crypto.hmac` + `crypto.sha256` |
+| Digital signatures | `crypto.ed25519` or `crypto.ecdsa` |
+| Legacy interop only | `crypto.md5`, `crypto.sha1` |

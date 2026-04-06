@@ -1,0 +1,263 @@
+---
+title: "json — JSON Encoding and Decoding"
+description: "Encode V structs to JSON and decode JSON strings into typed V structs using the json module."
+---
+
+## Overview
+
+The `json` module provides compile-time checked encoding and decoding of V structs to and from
+JSON. Because V's JSON support is handled at compile time, all errors surface as compilation
+errors rather than runtime panics.
+
+```v
+import json
+```
+
+## Decoding JSON
+
+Use `json.decode(T, str)` to parse a JSON string into a V type. It returns a result type,
+so errors must be handled with `or`.
+
+```v
+import json
+
+struct User {
+    name string
+    age  int
+mut:
+    is_registered bool
+}
+
+fn main() {
+    s := '[{"name":"Frodo","age":25},{"name":"Bobby","age":10}]'
+    mut users := json.decode([]User, s) or {
+        eprintln('failed to parse json')
+        return
+    }
+    for user in users {
+        println('${user.name}: ${user.age}')
+    }
+}
+```
+
+You can decode into a struct, an array of structs, or a map.
+
+## Encoding JSON
+
+Use `json.encode(val)` to serialize any V value to a JSON string.
+
+```v
+import json
+
+struct User {
+    name string
+    age  int
+mut:
+    is_registered bool
+}
+
+fn main() {
+    users := [
+        User{ name: 'Frodo', age: 25, is_registered: true },
+        User{ name: 'Bobby', age: 10 },
+    ]
+    println(json.encode(users))
+    // [{"name":"Frodo","age":25,"is_registered":true},{"name":"Bobby","age":10,"is_registered":false}]
+}
+```
+
+### Pretty-printed JSON
+
+```v
+import json
+
+struct Config {
+    host string
+    port int
+}
+
+fn main() {
+    cfg := Config{ host: 'localhost', port: 8080 }
+    println(json.encode_pretty(cfg))
+    // {
+    //   "host": "localhost",
+    //   "port": 8080
+    // }
+}
+```
+
+## Field attributes
+
+### Rename a field with `@[json: 'name']`
+
+Use the `@[json: 'field_name']` attribute to map a V field to a different JSON key.
+
+```v
+import json
+
+struct Employee {
+mut:
+    name   string
+    age    int
+    salary f32
+    title  string @[json: 'ETitle'] // serialized as "ETitle"
+}
+
+fn main() {
+    e := Employee{ name: 'Alice', age: 30, salary: 90000, title: 'engineer' }
+    s := json.encode(e)
+    println(s)
+    // {"name":"Alice","age":30,"salary":90000,"ETitle":"engineer"}
+}
+```
+
+### Skip a field with `@[json: '-']`
+
+```v
+import json
+
+struct Employee {
+mut:
+    name   string
+    family string @[json: '-'] // never included in JSON output
+    age    int
+    salary f32
+    title  string @[json: 'ETitle']
+}
+
+fn main() {
+    e := Employee{ name: 'Peter', family: 'Begins', age: 28, salary: 95000.5, title: 'worker' }
+    s := json.encode(e)
+    println(s)
+    // {"name":"Peter","age":28,"salary":95000.5,"ETitle":"worker"}
+
+    // Decoding also ignores the field
+    mut decoded := json.decode(Employee, s)!
+    println(decoded.family) // "" (empty — was not in the JSON)
+}
+```
+
+### Omit empty values with `@[omitempty]`
+
+```v
+import json
+
+struct Article {
+mut:
+    title   string
+    summary string @[omitempty] // omitted from JSON when empty
+    views   int
+}
+
+fn main() {
+    a := Article{ title: 'Hello V', views: 100 }
+    println(json.encode(a))
+    // {"title":"Hello V","views":100}
+}
+```
+
+## Nested structs
+
+```v
+import json
+
+struct Address {
+    street string
+    city   string
+}
+
+struct Person {
+    name    string
+    age     int
+    address Address
+}
+
+fn main() {
+    data := '{"name":"Alice","age":30,"address":{"street":"123 Main St","city":"Springfield"}}'
+    person := json.decode(Person, data) or { panic(err) }
+    println(person.name)           // Alice
+    println(person.address.city)   // Springfield
+    println(json.encode(person))
+}
+```
+
+## Arrays and maps
+
+### Array of primitives
+
+```v
+import json
+
+fn main() {
+    nums := json.decode([]int, '[1, 2, 3, 4]') or { panic(err) }
+    println(nums) // [1, 2, 3, 4]
+}
+```
+
+### Map decoding
+
+```v
+import json
+
+fn main() {
+    data := '{"key1":"value1","key2":"value2"}'
+    m := json.decode(map[string]string, data) or { panic(err) }
+    println(m['key1']) // value1
+}
+```
+
+## Complete example
+
+The following example is adapted from `examples/json.v` in the V repository:
+
+```v
+import json
+
+struct User {
+    name string
+    age  int
+mut:
+    is_registered bool
+}
+
+fn (u User) can_register() bool {
+    return u.age >= 16
+}
+
+fn (mut u User) register() {
+    u.is_registered = true
+}
+
+fn main() {
+    s := '[{"name":"Frodo","age":25},{"name":"Bobby","age":10}]'
+    mut users := json.decode([]User, s) or {
+        eprintln('failed to parse json')
+        return
+    }
+
+    for user in users {
+        println('${user.name}: ${user.age}')
+    }
+
+    println('')
+    for i, user in users {
+        println('${i}) ${user.name}')
+        if !user.can_register() {
+            println('cannot register ${user.name}, they are too young')
+        } else {
+            users[i].register()
+            println('${user.name} is registered')
+        }
+    }
+
+    // encode back to JSON
+    println('')
+    println(json.encode(users))
+}
+```
+
+<Note>
+JSON encoding/decoding in V is powered by `cJSON` under the hood (via the bundled
+`vlib/json/cjson` wrapper). All struct fields must be exported (lowercase is fine in V;
+unexported fields with `@[json: '-']` are skipped).
+</Note>

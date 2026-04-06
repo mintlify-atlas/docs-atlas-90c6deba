@@ -1,0 +1,369 @@
+---
+title: "Concurrency"
+description: "Spawn threads, communicate through channels, and share state safely using V's concurrency primitives."
+---
+
+V's concurrency model is similar to Go's. You launch concurrent work with `spawn`, communicate between threads using typed channels, and protect shared state with `shared`/`lock` blocks.
+
+<Note>
+  V uses OS threads (not green threads), so concurrency scales with your CPU core count. High thread counts can introduce overhead — profile before spawning hundreds of threads.
+</Note>
+
+## Spawning concurrent tasks
+
+The `spawn` keyword launches a function in a new OS thread:
+
+```v
+import math
+
+fn p(a f64, b f64) {
+	c := math.sqrt(a * a + b * b)
+	println(c)
+}
+
+fn main() {
+	spawn p(3, 4)
+	// p runs in a separate thread
+}
+```
+
+<Note>
+  Older V code may use `go foo()` instead of `spawn foo()`. Both are valid; `spawn` is the preferred modern form. `go` runs in a lightweight thread managed by the V runtime, while `spawn` launches a true OS thread.
+</Note>
+
+You can also spawn anonymous functions inline:
+
+```v
+import math
+
+fn main() {
+	spawn fn (a f64, b f64) {
+		c := math.sqrt(a * a + b * b)
+		println(c)
+	}(3, 4)
+}
+```
+
+## Thread handles and `wait()`
+
+`spawn` returns a thread handle. Call `.wait()` on the handle to block until the thread finishes:
+
+```v
+import math
+
+fn p(a f64, b f64) {
+	c := math.sqrt(a * a + b * b)
+	println(c) // prints `5`
+}
+
+fn main() {
+	h := spawn p(3, 4)
+	// do other work here
+	h.wait()
+	// p() has definitely finished
+}
+```
+
+If the spawned function returns a value, `.wait()` returns that value:
+
+```v
+import math { sqrt }
+
+fn get_hypot(a f64, b f64) f64 {
+	return sqrt(a * a + b * b)
+}
+
+fn main() {
+	g := spawn get_hypot(54.06, 2.08)
+	h1 := get_hypot(2.32, 16.74) // run concurrently in main thread
+	h2 := g.wait()               // collect result from spawned thread
+	println('Results: ${h1}, ${h2}') // Results: 16.9, 54.1
+}
+```
+
+## Managing multiple threads
+
+Use an array of thread handles to manage several tasks at once:
+
+```v
+import time
+
+fn task(id int, duration int) {
+	println('task ${id} begin')
+	time.sleep(duration * time.millisecond)
+	println('task ${id} end')
+}
+
+fn main() {
+	mut threads := []thread{}
+	threads << spawn task(1, 500)
+	threads << spawn task(2, 900)
+	threads << spawn task(3, 100)
+	threads.wait() // waits for all threads
+	println('done')
+}
+```
+
+When all threads return the same type, calling `.wait()` on the array collects all results:
+
+```v
+fn expensive_computing(i int) int {
+	return i * i
+}
+
+fn main() {
+	mut threads := []thread int{}
+	for i in 1 .. 10 {
+		threads << spawn expensive_computing(i)
+	}
+	r := threads.wait()
+	println('All jobs finished: ${r}')
+	// All jobs finished: [1, 4, 9, 16, 25, 36, 49, 64, 81]
+}
+```
+
+## Channels
+
+Channels are the preferred way to pass data between threads. They allow safe communication without explicit locking.
+
+### Declaring channels
+
+```v
+ch := chan int{}        // unbuffered — synchronous
+ch2 := chan f64{cap: 100} // buffered with capacity 100
+```
+
+Channels do not need to be declared as `mut`. The buffer capacity is a property of the channel object, not part of its type.
+
+### Sending and receiving
+
+Use `ch <- val` to send a value and `val := <-ch` to receive:
+
+```v
+import time
+
+fn worker(ch chan int) {
+	for i in 0 .. 5 {
+		ch <- i // send values into the channel
+	}
+}
+
+fn clock(ch chan int) {
+	for i in 0 .. 5 {
+		time.sleep(1 * time.second)
+		ch <- (i + 1000)
+	}
+	ch.close() // signal that no more values will be sent
+}
+
+fn main() {
+	ch := chan int{cap: 5}
+	spawn worker(ch)
+	spawn clock(ch)
+	for {
+		value := <-ch or { // receive, handle channel close
+			println('Channel closed')
+			break
+		}
+		println('Received: ${value}')
+	}
+}
+```
+
+### Buffered channels
+
+A buffered channel lets you send multiple items without blocking, as long as the buffer is not full:
+
+```v
+ch := chan string{cap: 2}
+ch <- 'hello'
+ch <- 'world'
+// ch <- '!' // would block — buffer is full
+
+println(<-ch) // hello
+println(<-ch) // world
+```
+
+### Closing channels
+
+Close a channel with `.close()` to signal that no more values will be sent. Receiving from a closed, empty channel returns immediately and can be handled with an `or` block:
+
+```v
+ch := chan int{cap: 5}
+for i in 0 .. 5 {
+	ch <- i
+}
+ch.close()
+
+for {
+	x := <-ch or { break }
+	println(x)
+}
+```
+
+<Warning>
+  Sending to a closed channel causes a runtime panic. Use `select` or `try_push()` to send safely when a channel may be closed.
+</Warning>
+
+## The `select` statement
+
+`select` monitors multiple channels simultaneously without busy-waiting:
+
+```v
+import time
+
+fn main() {
+	ch  := chan f64{}
+	ch2 := chan f64{}
+	ch3 := chan f64{}
+	mut b := 0.0
+	c := 1.0
+
+	spawn fn (the_channel chan f64) {
+		time.sleep(5 * time.millisecond)
+		the_channel <- 1.0
+	}(ch)
+	spawn fn (the_channel chan f64) {
+		time.sleep(1 * time.millisecond)
+		the_channel <- 1.0
+	}(ch2)
+	spawn fn (the_channel chan f64) {
+		_ := <-the_channel
+	}(ch3)
+
+	select {
+		a := <-ch {
+			eprintln('> received a: ${a}')
+		}
+		b = <-ch2 {
+			eprintln('> received b: ${b}')
+		}
+		ch3 <- c {
+			eprintln('> sent c: ${c} on ch3')
+		}
+		500 * time.millisecond {
+			eprintln('> timed out after 0.5s')
+		}
+	}
+}
+```
+
+<AccordionGroup>
+  <Accordion title="select branch types">
+    - `a := <-ch { }` — receive into a new variable
+    - `b = <-ch2 { }` — receive into an existing variable
+    - `ch3 <- c { }` — send a value
+    - `<duration> { }` — timeout branch (optional); mutually exclusive with `else`
+    - `else { }` — proceed immediately if no channel is ready right now
+  </Accordion>
+  <Accordion title="select as an expression">
+    `select` evaluates to a `bool` that is `false` when all channels are closed:
+
+    ```v
+    // wip example — illustrates the pattern
+    // if select {
+    //     ch <- a { }
+    // } {
+    //     // channel was open
+    // } else {
+    //     // channel is closed
+    // }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Channel utility methods
+
+```v
+ch := chan int{cap: 2}
+println(ch.try_push(42)) // .success | .not_ready | .closed
+println(ch.len)          // items currently in the buffer
+println(ch.cap)          // buffer capacity
+println(ch.closed)       // whether the channel is closed
+```
+
+<Warning>
+  Avoid basing logic on `.len` or `.closed` directly — those reads can introduce race conditions. Prefer `or` blocks, error propagation, or `select`.
+</Warning>
+
+## Shared objects
+
+When threads need to read and write the same struct, array, or map, declare it with the `shared` keyword. The underlying object embeds a hidden mutex that you acquire explicitly.
+
+```v
+struct Counter {
+mut:
+	value int
+}
+
+fn (shared counter Counter) increment() {
+	lock counter {            // exclusive read/write lock
+		counter.value += 1
+		println('Incremented to: ${counter.value}')
+	}
+}
+
+fn main() {
+	shared counter := Counter{}
+
+	spawn counter.increment()
+	spawn counter.increment()
+
+	rlock counter {           // shared read-only lock
+		println('Final value: ${counter.value}')
+	}
+}
+```
+
+<Note>
+  Shared variables must be structs, arrays, or maps. Primitive types are not supported.
+</Note>
+
+<AccordionGroup>
+  <Accordion title="rlock vs lock">
+    | Block | Access | Multiple readers? |
+    |-------|--------|-------------------|
+    | `rlock` | Read-only | Yes — multiple threads may hold `rlock` simultaneously |
+    | `lock` | Read + write | No — exclusive; all other `rlock`/`lock` blocks wait |
+  </Accordion>
+</AccordionGroup>
+
+## Channels vs shared objects
+
+| | Channels | Shared objects |
+|---|---|---|
+| **Purpose** | Message passing between threads | Direct state sharing |
+| **Synchronization** | Implicit (channel operations) | Explicit (`rlock`/`lock` blocks) |
+| **Best for** | Producer/consumer pipelines | Counters, caches, registries |
+
+## Producer/consumer example
+
+```v
+import sync
+
+fn producer(ch chan int, mut wg sync.WaitGroup) {
+	for i in 0 .. 5 {
+		ch <- i
+		println('Produced: ${i}')
+	}
+	ch.close()
+	wg.done()
+}
+
+fn consumer(ch chan int, mut wg sync.WaitGroup) {
+	for {
+		val := <-ch or { break }
+		println('Consumed: ${val}')
+	}
+	wg.done()
+}
+
+fn main() {
+	ch := chan int{cap: 3}
+	mut wg := sync.new_waitgroup()
+	wg.add(2)
+	spawn producer(ch, mut wg)
+	spawn consumer(ch, mut wg)
+	wg.wait()
+}
+```

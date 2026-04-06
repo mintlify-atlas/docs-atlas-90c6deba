@@ -1,0 +1,463 @@
+---
+title: 'Structs and interfaces'
+description: 'Struct declaration, methods, access modifiers, embedded structs, interfaces, and unions in V.'
+---
+
+## Struct declaration
+
+Structs are declared with the `struct` keyword. Fields are accessed with `.`:
+
+```v
+struct Point {
+    x int
+    y int
+}
+
+mut p := Point{
+    x: 10
+    y: 20
+}
+println(p.x) // 10
+
+// Positional (ordered) literal syntax
+p = Point{10, 20}
+assert p.x == 10
+```
+
+Struct fields can reuse reserved keywords as names:
+
+```v
+struct Employee {
+    type string
+    name string
+}
+
+employee := Employee{type: 'FTE', name: 'John Doe'}
+println(employee.type)
+```
+
+## Heap structs
+
+By default, structs are allocated on the **stack**. Use `&` to allocate on the heap and obtain a reference:
+
+```v
+struct Point { x int; y int }
+
+p := &Point{10, 10}
+println(p.x) // field access syntax is the same
+```
+
+The type of `p` is `&Point` — a reference. References behave similarly to Go pointers and C++ references.
+
+```v
+struct Foo {
+mut:
+    x int
+}
+
+mut fc := Foo{1}
+mut c := &fc
+c.x = 2
+assert fc.x == 2 // modifying through reference affects the original
+```
+
+## Default field values
+
+All struct fields are zeroed by default (`0` for numbers, `''` for strings, `[]T{}` for arrays). Custom defaults can be specified inline:
+
+```v
+struct Foo {
+    n   int           // 0
+    s   string        // ''
+    a   []int         // []int{}
+    pos int = -1      // custom default
+}
+```
+
+## Required fields
+
+Mark a field with the `@[required]` attribute to force callers to provide it:
+
+```v
+struct Foo {
+    n int @[required]
+}
+
+// _ = Foo{}  // compile error — n is not initialized
+f := Foo{n: 42} // ok
+```
+
+## Short struct literal syntax
+
+When the struct type can be inferred from context (function return, argument, or array element), the name and braces can be omitted:
+
+```v
+struct Point { x int; y int }
+
+points := [Point{10, 20}, Point{20, 30}, Point{40, 50}]
+println(points)
+```
+
+## Struct update syntax
+
+Create a modified copy of a struct using `...`:
+
+```v
+struct User {
+    name          string
+    age           int
+    is_registered bool
+}
+
+fn register(u User) User {
+    return User{
+        ...u
+        is_registered: true
+    }
+}
+
+mut user := User{name: 'abc', age: 23}
+user = register(user)
+println(user)
+```
+
+## Trailing struct literal arguments
+
+V does not support default or named function parameters directly, but the trailing struct literal pattern achieves the same effect. Tag the config struct with `@[params]` so all fields can be omitted:
+
+```v
+@[params]
+struct ButtonConfig {
+    text        string
+    is_disabled bool
+    width       int = 70
+    height      int = 20
+}
+
+struct Button {
+    text   string
+    width  int
+    height int
+}
+
+fn new_button(c ButtonConfig) &Button {
+    return &Button{width: c.width, height: c.height, text: c.text}
+}
+
+button := new_button(text: 'Click me', width: 100)
+assert button.height == 20 // default value used
+```
+
+## Access modifiers
+
+Struct fields are **private and immutable** by default. Use access modifier sections to change visibility:
+
+```v
+struct Foo {
+    a int       // private immutable (default)
+mut:
+    b int       // private mutable
+    c int       // same modifier applies to all fields until the next section
+pub:
+    d int       // public immutable (readonly outside module)
+pub mut:
+    e int       // public, mutable only inside the parent module
+__global:
+    f int       // public and mutable everywhere (use sparingly)
+}
+```
+
+<Note>
+`__global` is deliberately named with a double underscore to discourage its use. Prefer `pub mut` or return values to expose mutable state.
+</Note>
+
+## Methods
+
+Methods are functions with a receiver argument. The receiver is listed between `fn` and the method name:
+
+```v
+struct User {
+    age int
+}
+
+fn (u User) can_register() bool {
+    return u.age > 16
+}
+
+user := User{age: 10}
+println(user.can_register()) // false
+
+user2 := User{age: 20}
+println(user2.can_register()) // true
+```
+
+<Note>
+V has no classes. Methods must be defined in the same module as the receiver type. The convention for receiver names is a short, preferably one-letter name — not `self` or `this`.
+</Note>
+
+### Static type methods
+
+Use `fn TypeName.method_name()` syntax for factory-style constructors:
+
+```v
+struct User {}
+
+fn User.new() User {
+    return User{}
+}
+
+user := User.new()
+```
+
+<Note>
+Static type methods are not constructors — V has no constructors or classes. They are ordinary functions organized under a type's namespace.
+</Note>
+
+## Embedded structs
+
+Embedding a struct automatically copies all its fields and methods into the outer struct:
+
+```v
+struct Size {
+mut:
+    width  int
+    height int
+}
+
+fn (s &Size) area() int {
+    return s.width * s.height
+}
+
+struct Button {
+    Size        // embedded
+    title string
+}
+
+mut button := Button{title: 'Click me', height: 2}
+button.width = 3
+assert button.area() == 6          // method promoted from Size
+assert button.Size.area() == 6     // explicit access also works
+```
+
+<Note>
+Embedding is similar to a mixin, not inheritance. You cannot type-cast between a struct and an embedded struct. A struct can embed multiple other structs.
+</Note>
+
+When name conflicts arise between embedded fields/methods and the outer struct's own, use the explicit `button.Size.field` syntax.
+
+Initialize an embedded struct:
+
+```v
+mut button := Button{
+    Size: Size{width: 3, height: 2}
+}
+```
+
+## Anonymous structs
+
+A struct field can itself be an inline (anonymous) struct:
+
+```v
+struct Book {
+    author struct {
+        name string
+        age  int
+    }
+    title string
+}
+
+book := Book{
+    author: struct {
+        name: 'Samantha Black'
+        age:  24
+    }
+}
+assert book.author.name == 'Samantha Black'
+```
+
+## `[noinit]` structs
+
+Marking a struct `@[noinit]` prevents initialization outside its module. Callers must use a factory function:
+
+```v
+// in module sample:
+@[noinit]
+pub struct Information {
+pub:
+    data string
+}
+
+pub fn new_information(data string) !Information {
+    if data.len == 0 || data.len > 100 {
+        return error('data must be between 1 and 100 characters')
+    }
+    return Information{data: data}
+}
+```
+
+```v
+import sample
+
+fn main() {
+    info := sample.new_information('Sample information.')!
+    println(info)
+}
+```
+
+## Interfaces
+
+Interfaces in V define a set of method signatures (and optionally fields). Implementation is **implicit** — any type that has all the required methods and fields satisfies the interface without an explicit declaration.
+
+```v
+struct Dog { breed string }
+struct Cat { breed string }
+
+fn (d Dog) speak() string { return 'woof' }
+fn (c Cat) speak() string { return 'meow' }
+
+interface Speaker {
+    breed string     // interfaces can require fields too
+    speak() string
+}
+
+fn main() {
+    dog := Dog{'Leonberger'}
+    cat := Cat{'Siamese'}
+
+    mut arr := []Speaker{}
+    arr << dog
+    arr << cat
+
+    for item in arr {
+        println('a ${item.breed} says: ${item.speak()}')
+    }
+}
+```
+
+### Mutable interface methods
+
+If a method needs to mutate the receiver, declare it in a `mut:` section of the interface:
+
+```v
+interface Bar {
+mut:
+    write(string) string
+}
+
+// Implementing type must use a mut receiver:
+// fn (mut s MyStruct) write(a string) string { ... }
+```
+
+### Explicit implements keyword
+
+An optional `implements` keyword signals intent at the struct declaration site:
+
+```v
+struct PathError implements IError {
+    Error
+    path string
+}
+
+fn (err PathError) msg() string {
+    return 'Failed to open path: ${err.path}'
+}
+```
+
+### Interface casting (smart cast)
+
+Check the underlying concrete type of an interface value with `is`:
+
+```v
+interface Something {}
+
+fn announce(s Something) {
+    if s is Dog {
+        println('a ${s.breed} dog') // s is automatically cast to Dog
+    } else if s is Cat {
+        println('a cat speaks ${s.speak()}')
+    }
+}
+```
+
+### Embedded interfaces
+
+Interfaces can embed other interfaces:
+
+```v
+pub interface Reader {
+mut:
+    read(mut buf []u8) ?int
+}
+
+pub interface Writer {
+mut:
+    write(buf []u8) ?int
+}
+
+pub interface ReaderWriter {
+    Reader
+    Writer
+}
+```
+
+### Interface methods
+
+Interfaces can define their own methods (not default implementations — these are utility methods on the interface itself):
+
+```v
+interface Adoptable {}
+
+fn (a Adoptable) speak() string { return 'adopt me!' }
+
+struct Cat {}
+fn (c Cat) speak() string { return 'meow!' }
+
+fn main() {
+    cat := Cat{}
+    a := Adoptable(cat)
+    // calls the interface method, not the struct method:
+    println(a.speak()) // "adopt me!"
+
+    // Inside an is-check, the concrete type's method is used:
+    if a is Cat {
+        println(a.speak()) // "meow!"
+    }
+}
+```
+
+## Unions
+
+A union stores different data types at the same memory location. Only one member holds a valid value at a time; the union's size equals the size of its largest member.
+
+```v
+union ThirtyTwo {
+    a u32
+    b [4]u8
+}
+```
+
+Accessing union members requires `unsafe`:
+
+```v
+struct Rgba32_Component { r u8; g u8; b u8; a u8 }
+
+union Rgba32 {
+    Rgba32_Component
+    value u32
+}
+
+clr1 := Rgba32{value: 0x008811FF}
+clr2 := Rgba32{Rgba32_Component: Rgba32_Component{a: 128}}
+
+sz := sizeof(Rgba32)
+unsafe {
+    println('Size: ${sz}B, clr1.b: ${clr1.b}, clr2.b: ${clr2.b}')
+}
+// Output: Size: 4B, clr1.b: 136, clr2.b: 0
+```
+
+Unions support embedding the same way structs do.
+
+<Warning>
+Union member access must always be inside an `unsafe {}` block. Modifying one member automatically changes all others since they share the same memory.
+</Warning>

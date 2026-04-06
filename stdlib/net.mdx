@@ -1,0 +1,241 @@
+---
+title: "net — Networking"
+description: "HTTP clients and servers, TCP/UDP sockets, and WebSocket support in V's net and net.http modules."
+---
+
+## Overview
+
+The `net` module family provides networking primitives for V programs. The most commonly used
+sub-module is `net.http`, which gives you a full HTTP/HTTPS client and a simple HTTP server.
+Lower-level TCP and UDP sockets are available directly in `net`.
+
+<Note>
+V ships with two TLS backends: **OpenSSL** and **mbedtls** (bundled). mbedtls is used by
+default so HTTPS works without any system dependency. Pass `-d use_openssl` at compile
+time to link against the system OpenSSL instead.
+</Note>
+
+## net.http — HTTP client
+
+```v
+import net.http
+```
+
+### GET request
+
+```v
+import net.http
+
+fn main() {
+    resp := http.get('https://httpbin.org/get') or {
+        eprintln('request failed: ${err}')
+        return
+    }
+    println(resp.status_code) // 200
+    println(resp.body)
+}
+```
+
+### POST request
+
+```v
+import net.http
+
+fn main() {
+    resp := http.post('https://httpbin.org/post', 'hello world') or { panic(err) }
+    println(resp.body)
+}
+```
+
+### POST JSON
+
+```v
+import net.http
+
+fn main() {
+    payload := '{"name":"Alice","age":30}'
+    resp := http.post_json('https://httpbin.org/post', payload) or { panic(err) }
+    println(resp.body)
+}
+```
+
+### POST form data
+
+```v
+import net.http
+
+fn main() {
+    data := {
+        'username': 'alice'
+        'password': 'secret'
+    }
+    resp := http.post_form('https://httpbin.org/post', data) or { panic(err) }
+    println(resp.body)
+}
+```
+
+### Download a file
+
+```v
+import net.http
+
+fn main() {
+    http.download_file('https://example.com/image.png', '/tmp/image.png') or {
+        eprintln('download failed: ${err}')
+        return
+    }
+    println('file saved')
+}
+```
+
+## FetchConfig — full-featured requests
+
+`http.fetch` accepts a `FetchConfig` struct for fine-grained control over the request.
+
+```v
+import net.http
+
+fn main() {
+    mut config := http.FetchConfig{
+        url:        'https://httpbin.org/get'
+        method:     .get
+        user_agent: 'my-app/1.0'
+    }
+    // add a custom header
+    config.header.add_custom('X-Request-ID', '42')
+
+    resp := http.fetch(config) or { panic(err) }
+    println(resp.body)
+}
+```
+
+Key `FetchConfig` fields:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `url` | `string` | — | Request URL |
+| `method` | `http.Method` | `.get` | HTTP method |
+| `header` | `http.Header` | — | Request headers |
+| `data` | `string` | — | Request body |
+| `cookies` | `map[string]string` | — | Cookies to send |
+| `user_agent` | `string` | `'v.http'` | User-Agent header |
+| `allow_redirect` | `bool` | `true` | Follow redirects |
+| `validate` | `bool` | `false` | Validate TLS certificates |
+| `read_timeout` | `i64` | `30s` | Read timeout |
+| `write_timeout` | `i64` | `30s` | Write timeout |
+
+### Custom headers
+
+```v
+import net.http
+
+fn main() {
+    mut config := http.FetchConfig{
+        url:    'https://api.example.com/data'
+        method: .get
+    }
+    // using a common header enum value
+    config.header.add(.authorization, 'Bearer my-token')
+    // using a custom header name
+    config.header.add_custom('X-Api-Version', '2')
+
+    resp := http.fetch(config) or { panic(err) }
+    println(resp.status_code)
+}
+```
+
+## net.http — HTTP server
+
+Use `http.Server` to build a lightweight HTTP server. Implement the `http.Handler`
+interface by providing a `handle(req http.Request) http.Response` method.
+
+```v
+import net.http
+
+struct MyHandler {}
+
+fn (h MyHandler) handle(req http.Request) http.Response {
+    mut resp := http.Response{
+        body: 'Hello from V!'
+    }
+    resp.set_status(.ok)
+    resp.header.add(.content_type, 'text/plain')
+    return resp
+}
+
+fn main() {
+    mut server := http.Server{
+        addr:    ':8080'
+        handler: MyHandler{}
+    }
+    println('listening on http://localhost:8080')
+    server.listen_and_serve()
+}
+```
+
+`http.Server` fields worth knowing:
+
+| Field | Default | Description |
+|---|---|---|
+| `addr` | `':9009'` | Listen address and port |
+| `handler` | `DebugHandler{}` | Request handler |
+| `read_timeout` | `30s` | Per-connection read timeout |
+| `write_timeout` | `30s` | Per-connection write timeout |
+| `worker_num` | CPU count | Number of worker threads |
+
+## Low-level TCP sockets
+
+```v
+import net
+
+fn main() {
+    // connect to a TCP server
+    mut conn := net.dial_tcp('example.com:80') or { panic(err) }
+    defer { conn.close() or {} }
+
+    conn.write_string('GET / HTTP/1.0\r\nHost: example.com\r\n\r\n') or { panic(err) }
+    response := conn.read_line()
+    println(response)
+}
+```
+
+### TCP listener
+
+```v
+import net
+
+fn main() {
+    mut listener := net.listen_tcp(.ip, ':9000') or { panic(err) }
+    defer { listener.close() or {} }
+
+    println('listening on :9000')
+    for {
+        mut conn := listener.accept() or { break }
+        conn.write_string('HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nHello') or {}
+        conn.close() or {}
+    }
+}
+```
+
+## net.websocket — WebSocket client
+
+```v
+import net.websocket
+
+fn main() {
+    mut ws := websocket.new_client('ws://localhost:8080/ws') or { panic(err) }
+    defer { ws.free() }
+
+    ws.on_message(fn (mut client websocket.Client, msg &websocket.Message) ! {
+        println('received: ${msg.payload.bytestr()}')
+    })
+
+    ws.connect() or { panic(err) }
+    ws.listen() or { panic(err) }
+}
+```
+
+<Tip>
+For a production WebSocket server, use the `veb` framework with its SSE support, or handle
+raw TCP connections manually using `net.TcpConn`.
+</Tip>

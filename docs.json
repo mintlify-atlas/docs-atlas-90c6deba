@@ -1,122 +1,111 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "V Programming Language",
+  "theme": "palm",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#5c84bc",
+    "light": "#536b8a"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/c61aa857-494a-48af-ac0e-ff82e19fe889.png",
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/vlang/v"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/vlang/v"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Language Guide",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
-              "quickstart",
-              "development"
+              "introduction",
+              "installation",
+              "quickstart"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Language",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "language/basics",
+              "language/types",
+              "language/functions",
+              "language/structs-and-interfaces",
+              "language/error-handling"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Advanced Features",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "language/concurrency",
+              "language/memory-management",
+              "language/generics",
+              "language/conditional-compilation"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Tooling",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "tools/compiler",
+              "tools/fmt-and-vet",
+              "tools/testing",
+              "tools/package-management"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/web-development",
+              "guides/orm",
+              "guides/c-interop",
+              "guides/cross-compilation"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "Standard Library",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "Overview",
             "pages": [
-              "api-reference/introduction"
+              "stdlib/overview"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Core Modules",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "stdlib/os",
+              "stdlib/strings",
+              "stdlib/math",
+              "stdlib/time"
+            ]
+          },
+          {
+            "group": "Networking & Web",
+            "pages": [
+              "stdlib/net",
+              "stdlib/json",
+              "stdlib/veb"
+            ]
+          },
+          {
+            "group": "Data & Utilities",
+            "pages": [
+              "stdlib/crypto",
+              "stdlib/sync",
+              "stdlib/io"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

@@ -1,0 +1,78 @@
+---
+title: "Introduction"
+description: "V is a statically typed compiled language designed for building maintainable software. Learn what makes it fast, simple, and safe."
+---
+
+## What is V?
+
+V is a statically typed compiled programming language designed for building maintainable software.
+
+It's similar to Go, and its design has also been influenced by Oberon, Rust, Swift, Kotlin, and Python.
+
+> V is a very simple language. Going through this documentation will take you about a weekend, and by the end of it you will have pretty much learned the entire language.
+
+The language promotes writing simple and clear code with minimal abstraction. Despite being simple, V gives the developer a lot of power. Anything you can do in other languages, you can do in V.
+
+## Key features
+
+- **Simplicity** — the language can be learned over the course of a weekend
+- **Fast compilation** — ≈110k loc/s with a Clang backend, ≈500k loc/s with native and tcc backends
+- **Performance** — as fast as C (V's main backend compiles to human-readable C)
+- **Safety** — no null, no globals, no undefined behavior (wip), immutability by default
+- **Flexible memory management** — GC by default, manual via `v -gc none`, arena allocation via `v -prealloc`, autofree via `v -autofree`
+- **Hot code reloading** — see changes in a running program without restarting
+- **Cross-platform** — Linux, macOS, Windows, FreeBSD, Android, and more
+- **Built-in ORM** — query databases without writing raw SQL
+- **Built-in web framework** — ship web apps without third-party dependencies
+- **C and JavaScript backends** — compile to C for native performance or JavaScript for the browser
+- **REPL** — explore the language interactively with no setup
+
+## How V compares
+
+| | V | Go | Rust | C |
+|---|---|---|---|---|
+| Compilation speed | Very fast | Fast | Slow | Fast |
+| Memory safety | Yes (wip) | GC | Yes (borrow checker) | No |
+| Null safety | Yes | No | Yes | No |
+| Learning curve | Low | Low | High | Medium |
+| Manual memory control | Optional | No | Yes | Yes |
+| C interop | Direct | cgo | FFI | Native |
+
+V aims for the simplicity of Go while offering closer-to-metal control when you need it — without the complexity of Rust's borrow checker.
+
+## Design goals
+
+V is designed around a small set of firm principles:
+
+- **No breaking changes after 1.0.** Once V 1.0 ships, the language enters feature freeze. Bug fixes and performance improvements continue, but no syntax or API breakage. Similar to Go's compatibility promise.
+- **Always small and simple.** Unlike many languages, V is not going to constantly grow new features and modify old ones. It will remain a small, clear language.
+- **No V 2.0 within a decade.** There are no plans for a second major version within at least ten years of 1.0, and possibly never.
+
+## Language stability
+
+Despite being at an early development stage, V is relatively stable and doesn't change often. Most syntax changes are handled automatically by `vfmt`.
+
+The V core APIs (primarily the `os` module) will have minor changes until they are stabilized in V 1.0. After that, APIs will grow but without breaking existing code.
+
+> After the 1.0 release V is going to be in "feature freeze" mode. That means no breaking changes in the language, only bug fixes and performance improvements.
+
+## What people build with V
+
+- **[Vinix](https://github.com/vlang/vinix)** — an OS/kernel written in V that already runs bash, GCC, V, and nano
+- **[Gitly](https://github.com/vlang/gitly)** — a light and fast alternative to GitHub/GitLab
+- **[vab](https://github.com/vlang/vab)** — build Android graphical apps from V source
+- Low-level software including drivers, embedded systems, and CLI tooling
+
+## Get started
+
+<CardGroup cols={3}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install V on Linux, macOS, Windows, Docker, FreeBSD, Android, and more.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Write and run your first V program in minutes.
+  </Card>
+  <Card title="Language basics" icon="book" href="/language/basics">
+    Learn V syntax, types, functions, and control flow.
+  </Card>
+</CardGroup>

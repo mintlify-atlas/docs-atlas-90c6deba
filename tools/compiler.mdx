@@ -1,0 +1,249 @@
+---
+title: 'Compiler'
+description: 'A reference for all major v compiler commands and flags, from basic compilation to cross-compilation and project scaffolding.'
+---
+
+## Basic usage
+
+The `v` compiler can compile and run programs, manage projects, and perform various tooling tasks.
+
+<CodeGroup>
+
+```bash Compile and run
+v run file.v
+```
+
+```bash Compile only
+v file.v
+```
+
+```bash Compile project folder
+v .
+```
+
+```bash Compile and run project folder
+v run .
+```
+
+</CodeGroup>
+
+By default, compiling a file produces an executable with the same name as the source file (without the `.v` extension).
+
+To specify the output binary name, use `-o`:
+
+```bash
+v -o myapp file.v
+```
+
+## Common flags
+
+<AccordionGroup>
+  <Accordion title="Build and output flags">
+    | Flag | Description |
+    |------|-------------|
+    | `-o <name>` | Specify the output binary name or path |
+    | `-prod` | Enable production optimizations (inlining, dead code removal). Also treats warnings as errors. |
+    | `-compress` | Compress the output binary |
+    | `-skip-unused` | Dead code elimination — only compile functions that are reachable |
+    | `-keepc` | Keep the generated C file for inspection |
+    | `-showcc` | Print the C compiler command that is executed |
+    | `-show-c-output` | Print the C compiler output |
+  </Accordion>
+
+  <Accordion title="Compiler and backend flags">
+    | Flag | Description |
+    |------|-------------|
+    | `-cc clang` | Use Clang as the C compiler backend |
+    | `-cc gcc` | Use GCC as the C compiler backend |
+    | `-b js` | Compile to JavaScript |
+    | `-b native` | Compile to native machine code (experimental) |
+    | `-b wasm` | Compile to WebAssembly (experimental) |
+    | `-os <target>` | Cross-compile for a different OS (e.g., `linux`, `windows`, `macos`) |
+  </Accordion>
+
+  <Accordion title="Debug flags">
+    | Flag | Description |
+    |------|-------------|
+    | `-g` | Include debug info using V line numbers |
+    | `-cg` | Include debug info using C line numbers (useful with `-keepc`) |
+    | `-d <flag>` | Set a compile-time define (e.g., `-d trace_logs`) |
+    | `-profile profile.txt` | Write a profile report to a file |
+  </Accordion>
+
+  <Accordion title="Memory management flags">
+    | Flag | Description |
+    |------|-------------|
+    | `-autofree` | Enable the autofree memory engine (experimental) |
+    | `-gc none` | Disable the garbage collector for manual memory management |
+    | `-prealloc` | Use arena allocation (suitable for short-lived batch programs) |
+  </Accordion>
+
+  <Accordion title="Strictness and safety flags">
+    | Flag | Description |
+    |------|-------------|
+    | `-Wimpure-v` | Warn when C interop symbols appear in plain `.v` files |
+    | `-cstrict` | Apply stricter checks to the generated C code |
+    | `-assert continues` | Continue execution after a failed assert instead of aborting |
+  </Accordion>
+</AccordionGroup>
+
+## Production builds
+
+Use `-prod` for release builds. This enables optimizations and treats all warnings as errors, so your program must be clean before building with it.
+
+```bash
+v -prod -o myapp .
+```
+
+<Note>
+All `assert` statements are removed when you compile with `-prod`.
+</Note>
+
+## Profiling
+
+V has built-in profiling support. Run your program with `-profile` to write a report:
+
+```bash
+v -profile profile.txt run file.v
+```
+
+Each line in the output contains:
+
+1. Number of times the function was called
+2. Total time the function took (ms)
+3. Time the function spent on its own, excluding nested calls (ms)
+4. Average time per call (ns)
+5. The V function name
+
+Sort by column 3 to find the slowest functions:
+
+```bash
+sort -n -k3 profile.txt | tail
+```
+
+You can also measure specific sections of code with a stopwatch:
+
+```v
+import time
+
+fn main() {
+    sw := time.new_stopwatch()
+    println('Hello world')
+    println('Greeting took: ${sw.elapsed().nanoseconds()}ns')
+}
+```
+
+## Alternative backends
+
+V supports backends beyond C. Pass `-b` to select one:
+
+```bash
+v -b js file.v       # Compile to JavaScript
+v -b native file.v   # Native machine code (experimental)
+v -b wasm file.v     # WebAssembly (experimental)
+```
+
+## Cross-compilation
+
+Use `-os` to target a different operating system:
+
+```bash
+v -os windows file.v
+v -os linux file.v
+v -os macos file.v
+```
+
+<Note>
+Cross-compilation requires the target platform's C toolchain to be available. Some targets have additional setup requirements.
+</Note>
+
+## Compile-time defines
+
+Use `-d` to set compile-time flags that can conditionally include code:
+
+```bash
+v -d trace_logs run file.v
+```
+
+In your V code, you can branch on these flags using `$if`:
+
+```v
+@[if trace_logs ?]
+fn elog(s string) {
+    eprintln(s)
+}
+
+fn main() {
+    elog('starting')
+    println('hi')
+    elog('done')
+}
+```
+
+You can also read a define value at compile time using `$d`:
+
+```v
+version := $d('app_version', '0.0.1')
+println('Version: ${version}')
+```
+
+Pass the value with: `v -d app_version=1.2.3 run file.v`
+
+## Compiler management
+
+<Steps>
+  <Step title="Rebuild V from source">
+    Use `v self` to recompile the V compiler itself:
+
+    ```bash
+    v self
+    ```
+  </Step>
+
+  <Step title="Update V to the latest version">
+    ```bash
+    v up
+    ```
+  </Step>
+
+  <Step title="Add v to your PATH">
+    ```bash
+    v symlink
+    ```
+
+    This creates a symlink so you can call `v` from anywhere.
+  </Step>
+</Steps>
+
+## Project scaffolding
+
+<Steps>
+  <Step title="Create a new project">
+    ```bash
+    v new myapp
+    ```
+
+    You will be prompted for a description, version, and license. This creates a `v.mod` file and a starter `.v` file.
+  </Step>
+
+  <Step title="Initialise an existing folder">
+    ```bash
+    v init
+    ```
+
+    Run this inside an existing directory to add a `v.mod` file.
+  </Step>
+</Steps>
+
+## Help
+
+```bash
+v help
+```
+
+For help on a specific subcommand:
+
+```bash
+v help fmt
+v help test
+```

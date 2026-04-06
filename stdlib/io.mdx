@@ -1,0 +1,257 @@
+---
+title: "io — Input and Output"
+description: "Reader and Writer interfaces, buffered reading, line-by-line iteration, and copying streams in V's io module."
+---
+
+## Overview
+
+The `io` module defines the core streaming interfaces used throughout V's standard library.
+`os.File`, network connections, and in-memory buffers all implement these interfaces,
+making it easy to write generic I/O code.
+
+```v
+import io
+```
+
+## Reader interface
+
+Any type that implements `read` satisfies `io.Reader`:
+
+```v
+pub interface Reader {
+mut:
+    read(mut buf []u8) !int
+}
+```
+
+`read` fills `buf` with up to `buf.len` bytes from the source and returns the number of bytes
+read. When the stream ends, it returns `io.Eof{}`.
+
+## Writer interface
+
+```v
+pub interface Writer {
+mut:
+    write(buf []u8) !int
+}
+```
+
+`write` writes `buf` to the underlying stream and returns the number of bytes written.
+
+## ReaderWriter
+
+`io.ReaderWriter` embeds both interfaces and is satisfied by anything that can be both read
+from and written to (e.g. `net.TcpConn`, `os.File` opened in read-write mode).
+
+```v
+pub interface ReaderWriter {
+    Reader
+    Writer
+}
+```
+
+Combine a separate reader and writer into a `ReaderWriter`:
+
+```v
+import io
+import os
+
+fn main() {
+    reader := os.open('/tmp/input.txt')!
+    writer := os.create('/tmp/output.txt')!
+    defer {
+        reader.close()
+        writer.close()
+    }
+
+    mut rw := io.make_readerwriter(reader, writer)
+    // rw satisfies io.ReaderWriter
+    _ = rw
+}
+```
+
+## io.cp — copy a stream
+
+`io.cp` reads from a `Reader` and writes everything to a `Writer` until EOF:
+
+```v
+import io
+import os
+
+fn main() {
+    mut src := os.open('/tmp/source.txt')!
+    mut dst := os.create('/tmp/dest.txt')!
+    defer {
+        src.close()
+        dst.close()
+    }
+
+    io.cp(mut src, mut dst) or { eprintln('copy failed: ${err}') }
+    println('copy complete')
+}
+```
+
+By default `io.cp` uses a 64 KiB buffer. Pass a `CopySettings` struct to customise it:
+
+```v
+import io
+import os
+
+fn main() {
+    mut src := os.open('/tmp/large.bin')!
+    mut dst := os.create('/tmp/copy.bin')!
+    defer {
+        src.close()
+        dst.close()
+    }
+
+    io.cp(mut src, mut dst, buffer_size: 256 * 1024) or { panic(err) }
+}
+```
+
+## BufferedReader
+
+`BufferedReader` wraps any `Reader` and provides:
+
+- A large internal buffer (128 KiB by default) to reduce system call overhead.
+- `read_line()` for convenient line-by-line reading.
+
+### Reading a file line by line
+
+```v
+import io
+import os
+
+fn main() {
+    f := os.open('/etc/hosts') or { panic(err) }
+    defer { f.close() }
+
+    mut reader := io.new_buffered_reader(reader: f)
+    defer { reader.free() }
+
+    for {
+        line := reader.read_line() or { break }
+        println(line)
+    }
+}
+```
+
+### BufferedReader configuration
+
+```v
+import io
+import os
+
+fn main() {
+    f := os.open('/tmp/large.log') or { panic(err) }
+    defer { f.close() }
+
+    mut reader := io.new_buffered_reader(
+        reader:  f
+        cap:     512 * 1024 // 512 KiB internal buffer
+        retries: 3          // retry before treating stream as ended
+    )
+    defer { reader.free() }
+
+    for {
+        line := reader.read_line() or { break }
+        println(line)
+    }
+}
+```
+
+### Custom line delimiter
+
+`read_line` accepts an optional `delim` parameter (default `\n`):
+
+```v
+import io
+import os
+
+fn main() {
+    f := os.open('/tmp/null-terminated.bin') or { panic(err) }
+    defer { f.close() }
+
+    mut reader := io.new_buffered_reader(reader: f)
+    defer { reader.free() }
+
+    for {
+        // split on null bytes instead of newlines
+        chunk := reader.read_line(delim: `\0`) or { break }
+        println(chunk)
+    }
+}
+```
+
+## read_all and read_any
+
+Read all bytes from a `Reader` into memory at once:
+
+```v
+import io
+import os
+
+fn main() {
+    f := os.open('/tmp/small.txt') or { panic(err) }
+    defer { f.close() }
+
+    // read until EOF
+    data := io.read_all(reader: f, read_to_end_of_stream: true) or { panic(err) }
+    println(data.bytestr())
+}
+```
+
+## Relationship with os.File
+
+`os.File` implements both `io.Reader` and `io.Writer`, so it works anywhere those interfaces
+are expected:
+
+```v
+import io
+import os
+
+fn print_from_reader(mut r io.Reader) {
+    mut buf := []u8{len: 1024}
+    for {
+        n := r.read(mut buf) or { break }
+        print(buf[..n].bytestr())
+    }
+}
+
+fn main() {
+    mut f := os.open('/etc/hostname') or { panic(err) }
+    defer { f.close() }
+    print_from_reader(mut f)
+}
+```
+
+<Tip>
+For most file-reading tasks, `os.read_file(path)` or `os.read_lines(path)` are the simplest
+options. Reach for `io.BufferedReader` when you need streaming line-by-line reading on large
+files or network streams where you cannot load everything into memory at once.
+</Tip>
+
+## BufferedWriter
+
+`io.BufferedWriter` batches small writes to reduce system call overhead:
+
+```v
+import io
+import os
+
+fn main() {
+    mut f := os.create('/tmp/output.txt') or { panic(err) }
+    defer { f.close() }
+
+    mut bw := io.new_buffered_writer(writer: f)
+    bw.write('line one\n'.bytes()) or { panic(err) }
+    bw.write('line two\n'.bytes()) or { panic(err) }
+    // flush remaining bytes in the buffer to the underlying writer
+    bw.flush() or { panic(err) }
+}
+```
+
+<Note>
+Always call `flush()` (or ensure the writer is closed) after using `BufferedWriter`,
+otherwise buffered data may not be written to the underlying stream.
+</Note>

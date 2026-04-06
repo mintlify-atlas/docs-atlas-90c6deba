@@ -1,0 +1,329 @@
+---
+title: "ORM"
+description: "Use V's built-in ORM to work with SQLite, PostgreSQL, and MySQL databases using native V syntax. No third-party library required."
+---
+
+V has a built-in ORM that lets you define models as structs and write queries using
+familiar V syntax inside `sql db { ... }` blocks. The same query syntax works across
+SQLite, PostgreSQL, and MySQL backends.
+
+## Defining models
+
+Annotate a struct with `@[table: 'name']` to map it to a database table. Field attributes
+control column constraints and types.
+
+```v ignore
+import time
+
+@[table: 'users']
+struct User {
+	id         int        @[primary; sql: serial]
+	name       string
+	email      string     @[unique]
+	age        int
+	created_at time.Time  @[default: 'CURRENT_TIME']
+	notes      ?string    // nullable — uses option type
+}
+```
+
+### Struct attributes
+
+| Attribute | Effect |
+|-----------|--------|
+| `@[table: 'name']` | Sets the table name |
+| `@[comment: 'text']` | Sets a table comment |
+| `@[index: 'f1, f2']` | Creates a composite index on the listed fields |
+
+### Field attributes
+
+| Attribute | Effect |
+|-----------|--------|
+| `@[primary]` | Marks the field as primary key |
+| `@[serial]` or `@[sql: serial]` | Auto-increment (DB chooses the column type) |
+| `@[unique]` | Adds a `UNIQUE` constraint |
+| `@[unique: 'group']` | Adds the field to a named unique group |
+| `@[skip]` or `@[sql: '-']` | Excludes the field from all SQL operations |
+| `@[sql: 'column_name']` | Sets a custom column name |
+| `@[sql_type: 'SQL TYPE']` | Sets the raw SQL column type |
+| `@[sql_select: 'expression']` | Uses a custom expression in `SELECT` |
+| `@[default: 'raw_sql']` | Sets a `DEFAULT` clause (use SQL functions or backtick strings for literals) |
+| `@[fkey: 'parent_id']` | Foreign key for array fields |
+| `@[references]` | Declares a scalar foreign key reference |
+
+<Note>
+A field using an option type (e.g. `?string`) maps to a nullable column. A non-option
+field gets `NOT NULL` at table creation.
+</Note>
+
+## Connecting to a database
+
+<Tabs>
+  <Tab title="SQLite">
+    ```v ignore
+    import db.sqlite
+
+    db := sqlite.connect('myapp.db')!
+    defer { db.close() or {} }
+    ```
+  </Tab>
+  <Tab title="PostgreSQL">
+    ```v ignore
+    import db.pg
+
+    db := pg.connect(pg.Config{
+        host:     'localhost'
+        port:     5432
+        user:     'user'
+        password: 'password'
+        dbname:   'myapp'
+    })!
+    defer { db.close() }
+    ```
+  </Tab>
+  <Tab title="MySQL">
+    ```v ignore
+    import db.mysql
+
+    db := mysql.connect(mysql.Config{
+        host:     'localhost'
+        port:     3306
+        username: 'user'
+        password: 'password'
+        dbname:   'myapp'
+    })!
+    defer { db.close() }
+    ```
+  </Tab>
+</Tabs>
+
+## SQL operations
+
+All ORM operations use the `sql db { ... }` block syntax. Append `!` to propagate errors.
+
+### Create and drop tables
+
+```v ignore
+sql db {
+    create table User
+}!
+
+sql db {
+    drop table User
+}!
+```
+
+### Insert
+
+```v ignore
+user := User{
+    name:  'Alice'
+    email: 'alice@example.com'
+    age:   30
+}
+
+// Returns the new row's database ID when the primary key is @[serial]
+new_id := sql db {
+    insert user into User
+}!
+```
+
+### Select
+
+```v ignore
+// Select all
+all_users := sql db {
+    select from User
+}!
+
+// Filter with where
+results := sql db {
+    select from User where id == 1
+}!
+user := results.first()
+
+// Multiple conditions, limit, and ordering
+active := sql db {
+    select from User where age > 18 && notes !is none limit 10 order by id desc
+}!
+```
+
+Use `is none` and `!is none` to filter on `NULL` fields.
+
+#### Aggregate functions
+
+```v ignore
+total := sql db { select count from User }!
+
+oldest_age := sql db { select max(age) from User }!
+youngest := sql db { select min(age) from User }!
+avg_age := sql db { select avg(age) from User where age > 0 }!
+total_age := sql db { select sum(age) from User }!
+```
+
+`count` returns `int`. `max`, `min`, `avg`, and `sum` return option types — they can be
+`none` when the result set is empty.
+
+### Update
+
+```v ignore
+sql db {
+    update User set name = 'Bob' where id == 1
+}!
+
+// Update with a null check
+sql db {
+    update User set notes = 'archived' where notes is none && age > 60
+}!
+```
+
+### Delete
+
+```v ignore
+sql db {
+    delete from User where id == 1
+}!
+
+sql db {
+    delete from User where age < 18
+}!
+```
+
+## Relationships
+
+Define relationships using nested structs and the `@[fkey]` attribute:
+
+```v ignore
+@[table: 'posts']
+struct Post {
+    id      int    @[primary; sql: serial]
+    user_id int
+    title   string
+    body    string
+}
+
+@[table: 'users']
+struct User {
+    id    int    @[primary; sql: serial]
+    name  string
+    posts []Post @[fkey: 'user_id']
+}
+```
+
+When you insert a `User` with a populated `posts` array, the ORM inserts the related rows
+automatically. When you select a `User`, the ORM fetches the related posts as well.
+
+## Transactions
+
+<Tabs>
+  <Tab title="Callback style">
+    ```v ignore
+    import orm
+
+    result := orm.transaction[int](mut db, fn (mut tx orm.Tx) !int {
+        user := User{ name: 'Alice' }
+        sql tx {
+            insert user into User
+        }!
+        return tx.last_id()
+    })!
+    ```
+  </Tab>
+  <Tab title="Manual control">
+    ```v ignore
+    import orm
+
+    mut tx := orm.begin(mut db)!
+    sql tx {
+        update User set name = 'Bob' where id == 1
+    }!
+    tx.commit()!
+    // or: tx.rollback()!
+    ```
+  </Tab>
+</Tabs>
+
+Nested transactions use savepoints automatically:
+
+```v ignore
+import orm
+
+orm.transaction[int](mut db, fn (mut tx orm.Tx) !int {
+    tx.transaction[int](fn (mut nested orm.Tx) !int {
+        sql nested {
+            delete from User where id == 2
+        }!
+        return 0
+    })!
+    return 0
+})!
+```
+
+## Complete example
+
+```v ignore
+import db.pg
+
+@[table: 'members']
+struct Member {
+    id         string @[default: 'gen_random_uuid()'; primary; sql_type: 'uuid']
+    name       string
+    created_at string @[default: 'CURRENT_TIMESTAMP'; sql_type: 'TIMESTAMP']
+}
+
+fn main() {
+    db := pg.connect(pg.Config{
+        host:     'localhost'
+        port:     5432
+        user:     'user'
+        password: 'password'
+        dbname:   'myapp'
+    })!
+    defer { db.close() }
+
+    sql db {
+        create table Member
+    }!
+
+    new_member := Member{ name: 'John Doe' }
+    sql db {
+        insert new_member into Member
+    }!
+
+    results := sql db {
+        select from Member where name == 'John Doe' limit 1
+    }!
+    john := results.first()
+
+    sql db {
+        update Member set name = 'Jane Doe' where id == john.id
+    }!
+
+    sql db {
+        delete from Member where name == 'Jane Doe'
+    }!
+}
+```
+
+## Function call API
+
+For dynamic query construction, use the `QueryBuilder` API:
+
+```v ignore
+import orm
+
+mut qb := orm.new_query[User](db)
+
+qb.create()!
+qb.insert_many(users)!
+
+only_names := qb.select('name')!.query()!
+
+qb.set('age = ?, title = ?', 30, 'senior')!.where('name = ?', 'Alice')!.update()!
+qb.where('age < ?', 18)!.delete()!
+
+count := qb.count()!
+avg := qb.avg('age')!
+```
+
+Methods are chainable and support complex `WHERE` clauses with `&&`, `||`, `AND`, `OR`,
+and `?` placeholders.

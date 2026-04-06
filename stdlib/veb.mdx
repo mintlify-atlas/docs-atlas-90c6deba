@@ -1,0 +1,503 @@
+---
+title: "veb — Web Framework"
+description: "Build fast web applications in V with veb: routing, middleware, templates, controllers, static files, HTTPS, and SSE."
+---
+
+## Overview
+
+`veb` is V's built-in web framework. It compiles your HTML templates at build time, so all
+template errors appear at compile time rather than at runtime. The resulting binary includes
+all assets and templates — no separate deployment steps needed.
+
+```v
+import veb
+```
+
+<Tip>
+Run your veb app with live reload during development:
+
+```bash
+v -d veb_livereload watch run .
+```
+
+Any change to a `.v` or `.html` file reloads the app and refreshes the browser automatically.
+</Tip>
+
+## App and Context structs
+
+Every veb app needs two structs: `App` (shared state across all requests) and `Context`
+(per-request state). `Context` must embed `veb.Context`.
+
+```v
+module main
+
+import veb
+
+pub struct Context {
+    veb.Context
+pub mut:
+    // per-request state, e.g. logged-in user or session id
+    user_id    int
+    session_id string
+}
+
+pub struct App {
+pub:
+    // shared state, e.g. database connection or config
+    secret_key string
+}
+
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    return ctx.html('<html><body><h1>Hello from veb!</h1></body></html>')
+}
+
+fn main() {
+    mut app := &App{
+        secret_key: 'my-secret'
+    }
+    veb.run[App, Context](mut app, 8080)
+}
+```
+
+## Defining routes
+
+Routes are defined as methods on `App`. By default, the function name is used as the path.
+Use the `@['/path']` attribute to override the path.
+
+```v ignore
+// accessible at GET /hello
+pub fn (app &App) hello(mut ctx Context) veb.Result {
+    return ctx.text('Hello!')
+}
+
+// accessible at GET /foo (function name overridden)
+@['/foo']
+pub fn (app &App) world(mut ctx Context) veb.Result {
+    return ctx.text('World')
+}
+```
+
+### HTTP methods
+
+By default all endpoints accept GET. Add method attributes to restrict or expand:
+
+```v ignore
+// only GET /world
+@[get]
+pub fn (app &App) world(mut ctx Context) veb.Result {
+    return ctx.text('World')
+}
+
+// only POST /product/create
+@['/product/create'; post]
+pub fn (app &App) create_product(mut ctx Context) veb.Result {
+    return ctx.text('created')
+}
+
+// GET and POST /login
+@['/login'; get; post]
+pub fn (app &App) login(mut ctx Context) veb.Result {
+    if ctx.req.method == .get {
+        return ctx.html('<h1>Login</h1>')
+    }
+    password := ctx.form['password']
+    if password.len < 12 {
+        return ctx.text('password too short')
+    }
+    return ctx.redirect('/profile', typ: .see_other)
+}
+```
+
+Available method attributes: `@[get]`, `@[post]`, `@[put]`, `@[patch]`, `@[delete]`.
+
+### Route parameters
+
+Use `:name` in the path attribute. V automatically casts the parameter to the declared type.
+
+```v ignore
+// string parameter
+@['/hello/:user']
+pub fn (app &App) hello_user(mut ctx Context, user string) veb.Result {
+    return ctx.text('Hello ${user}')
+}
+
+// int parameter — V casts automatically
+@['/document/:id']
+pub fn (app &App) get_document(mut ctx Context, id int) veb.Result {
+    return ctx.text('Document ${id}')
+}
+
+// wildcard — matches everything after /
+@['/:path...']
+pub fn (app &App) wildcard(mut ctx Context, path string) veb.Result {
+    return ctx.text('path = "${path}"')
+}
+```
+
+### Query parameters
+
+```v ignore
+@['/user'; get]
+pub fn (app &App) get_user(mut ctx Context) veb.Result {
+    // http://host/user?name=alice
+    user_name := ctx.query['name'] or {
+        return ctx.text('no user was found')
+    }
+    return ctx.text('Hello ${user_name}!')
+}
+```
+
+### Form data and file uploads
+
+```v ignore
+@['/upload'; post]
+pub fn (app &App) upload(mut ctx Context) veb.Result {
+    username := ctx.form['username'] or { return ctx.request_error('missing username') }
+    // files is a map[string][]http.FileData
+    uploaded := ctx.files['avatar'] or { []http.FileData{} }
+    return ctx.text('user=${username}, files=${uploaded.len}')
+}
+```
+
+## Response methods
+
+All response helpers are available on the context struct.
+
+```v ignore
+// HTML response (Content-Type: text/html)
+return ctx.html('<h1>Hello</h1>')
+
+// Plain text response (Content-Type: text/plain)
+return ctx.text('Hello world!')
+
+// JSON response — serializes any V value (Content-Type: application/json)
+return ctx.json(User{ name: 'Alice', age: 30 })
+
+// Send a file to the client
+return ctx.file('data/image.png')
+
+// HTTP 204 No Content
+return ctx.no_content()
+
+// Redirect
+return ctx.redirect('/login', typ: .see_other)
+
+// HTTP 400 Bad Request with message
+return ctx.request_error('invalid input')
+
+// HTTP 500 Internal Server Error with message
+return ctx.server_error('something went wrong')
+```
+
+### Setting headers and cookies
+
+```v ignore
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    ctx.set_header(.cache_control, 'no-cache')
+    ctx.set_custom_header('X-App-Version', '1.0')!
+
+    ctx.set_cookie(http.Cookie{
+        name:      'session'
+        value:     'abc123'
+        path:      '/'
+        http_only: true
+        secure:    true
+    })
+    return ctx.html('<h1>Hello</h1>')
+}
+```
+
+### Reading headers and cookies
+
+```v ignore
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    content_type := ctx.get_header(.content_type) or { '' }
+    custom_val   := ctx.get_custom_header('X-My-Header') or { '' }
+    token        := ctx.get_cookie('session') or { '' }
+    return ctx.text('token=${token}')
+}
+```
+
+## Templates
+
+Use `$tmpl('path/to/template.html')` to compile and render an HTML template. Template
+compilation happens at build time — errors appear at compile time.
+
+```v ignore
+// index.html is compiled at build time
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    name := 'World'
+    return $tmpl('templates/index.html')
+}
+```
+
+Inside templates, access V variables directly using `@{variable}` syntax. The template engine
+supports conditionals and loops.
+
+## Middleware
+
+Embed `veb.Middleware[Context]` on your `App` struct to enable middleware.
+
+```v
+module main
+
+import veb
+
+pub struct Context {
+    veb.Context
+pub mut:
+    has_accepted_cookies bool
+}
+
+pub struct App {
+    veb.Middleware[Context]
+}
+
+// middleware function: must accept mut ctx and return bool
+pub fn check_cookie_policy(mut ctx Context) bool {
+    cookie_val := ctx.get_cookie('accepted_cookies') or { '' }
+    if cookie_val == 'true' {
+        ctx.has_accepted_cookies = true
+    }
+    return true // returning true allows the request to continue
+}
+
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    if ctx.has_accepted_cookies {
+        return ctx.text('Welcome!')
+    }
+    return ctx.text('Please accept the cookie policy.')
+}
+
+fn main() {
+    mut app := &App{}
+    // register global middleware (runs before every route)
+    app.use(handler: check_cookie_policy)
+    veb.run[App, Context](mut app, 8080)
+}
+```
+
+### Route-specific middleware
+
+```v ignore
+// only applies to /auth
+app.route_use('/auth', handler: auth_middleware)
+
+// applies to /documents/:id
+app.route_use('/documents/:id', handler: auth_middleware)
+
+// only for GET and DELETE on /admin/auth
+app.route_use('/admin/auth', handler: auth_middleware, methods: [.get, .delete])
+```
+
+### After middleware
+
+Middleware registered with `after: true` runs after the route handler but before the response
+is sent — useful for adding response headers:
+
+```v ignore
+pub fn add_cors(mut ctx Context) bool {
+    ctx.res.header.add_custom('Access-Control-Allow-Origin', '*')
+    return true
+}
+
+app.use(handler: add_cors, after: true)
+```
+
+## Custom 404 page
+
+Define `not_found` on the `Context` struct:
+
+```v ignore
+pub fn (mut ctx Context) not_found() veb.Result {
+    ctx.res.set_status(.not_found)
+    return ctx.html('<h1>Page not found</h1>')
+}
+```
+
+## Controllers
+
+Split your app into route groups using controllers. Each controller struct handles a
+sub-path namespace.
+
+```v
+module main
+
+import veb
+
+pub struct Context {
+    veb.Context
+}
+
+pub struct App {
+    veb.Controller
+}
+
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    return ctx.text('from root app')
+}
+
+pub struct Admin {}
+
+// available at /admin/
+pub fn (app &Admin) index(mut ctx Context) veb.Result {
+    return ctx.text('from admin')
+}
+
+pub struct Api {}
+
+// available at /api/users
+@['/users']
+pub fn (app &Api) users(mut ctx Context) veb.Result {
+    return ctx.text('user list')
+}
+
+fn main() {
+    mut app := &App{}
+
+    mut admin := &Admin{}
+    app.register_controller[Admin, Context]('/admin', mut admin)!
+
+    mut api := &Api{}
+    app.register_controller[Api, Context]('/api', mut api)!
+
+    veb.run[App, Context](mut app, 8080)
+}
+```
+
+## Static files
+
+Embed `veb.StaticHandler` on `App` and call `handle_static` before starting the server.
+
+```v
+module main
+
+import veb
+
+pub struct Context {
+    veb.Context
+}
+
+pub struct App {
+    veb.StaticHandler
+}
+
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    return ctx.html('<h1>Hello</h1>')
+}
+
+fn main() {
+    mut app := &App{}
+    // serve the 'static' folder at /static
+    app.handle_static('static', false)!
+    // pass true to mount at the root: /css/main.css instead of /static/css/main.css
+    veb.run[App, Context](mut app, 8080)
+}
+```
+
+Serve a single file:
+
+```v ignore
+app.serve_static('/favicon.ico', 'static/favicon.ico')!
+```
+
+### Static file compression
+
+```v ignore
+app.enable_static_compression = true
+app.static_compression_max_size = 524288 // 512 KB
+// restrict to specific MIME types (empty = all)
+app.static_compression_mime_types = [veb.mime_types['.css'], veb.mime_types['.js']]
+app.handle_static('static', true)!
+```
+
+## HTTPS
+
+Pass an `mbedtls.SSLConnectConfig` to `veb.run_at`:
+
+```v
+module main
+
+import net.mbedtls
+import veb
+
+pub struct Context {
+    veb.Context
+}
+
+pub struct App {}
+
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    return ctx.text('Hello over HTTPS!')
+}
+
+fn main() {
+    mut app := &App{}
+    veb.run_at[App, Context](mut app,
+        host:       '0.0.0.0'
+        port:       8443
+        ssl_config: mbedtls.SSLConnectConfig{
+            cert:     'certs/server.crt'
+            cert_key: 'certs/server.key'
+        }
+    ) or { panic(err) }
+}
+```
+
+## Server-Sent Events (SSE)
+
+Use `ctx.takeover_conn()` to keep a connection open and stream events from a spawned thread.
+Return `veb.no_result()` to tell veb that you will send the response yourself.
+
+```v
+module main
+
+import net
+import time
+import veb
+
+pub struct Context {
+    veb.Context
+}
+
+pub struct App {}
+
+pub fn (app &App) index(mut ctx Context) veb.Result {
+    return ctx.text('main page')
+}
+
+@['/events']
+pub fn (app &App) events(mut ctx Context) veb.Result {
+    ctx.takeover_conn()
+    spawn stream_events(mut ctx.conn)
+    return veb.no_result()
+}
+
+fn stream_events(mut conn net.TcpConn) {
+    defer { conn.close() or {} }
+    conn.write_string('HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\n') or { return }
+    for i in 0 .. 5 {
+        conn.write_string('data: event ${i}\n\n') or { return }
+        time.sleep(time.second)
+    }
+}
+
+fn main() {
+    mut app := &App{}
+    veb.run[App, Context](mut app, 8080)
+}
+```
+
+## Production build
+
+```bash
+v -prod -o myapp .
+./myapp
+```
+
+The binary includes all templates and is the only file you need to deploy.
+
+<Note>
+Build for production with `-prod` to enable all compiler optimizations. The resulting
+binary is self-contained — no external runtime or template files are needed.
+</Note>

@@ -1,0 +1,311 @@
+---
+title: 'Error handling'
+description: 'Option and Result types, or blocks, propagation, custom errors, and if-unwrapping in V.'
+---
+
+V handles errors through two dedicated type qualifiers rather than exceptions. There are no `try / catch / throw` blocks.
+
+<Note>
+Errors in V are values, similar to Go. The advantage over Go is that the compiler enforces handling — you cannot ignore an Option or Result without explicitly discarding it.
+</Note>
+
+## Option types (`?Type`)
+
+An Option type can hold either a valid value or `none`. Declare a function that might produce no result with `?` before the return type:
+
+```v
+struct User {
+    id   int
+    name string
+}
+
+struct Repo {
+    users []User
+}
+
+fn (r Repo) find_user_by_id(id int) ?User {
+    for user in r.users {
+        if user.id == id {
+            return user   // V wraps this automatically
+        }
+    }
+    return none
+}
+```
+
+Create an Option variable directly:
+
+```v
+my_optional_int    := ?int(none)
+my_optional_string := ?string(none)
+```
+
+## Result types (`!Type`)
+
+A Result type can hold either a valid value or an error message. Use `!` before the return type:
+
+```v
+fn (r Repo) find_user_by_id(id int) !User {
+    for user in r.users {
+        if user.id == id {
+            return user
+        }
+    }
+    return error('User ${id} not found')
+}
+```
+
+A function that can fail but has no meaningful return value uses `!` alone:
+
+```v
+fn try_open(path string) ! {
+    if path == '' {
+        return error('empty path')
+    }
+}
+```
+
+## The `none` value
+
+`none` is the zero value for any Option type. It signals the absence of a value without an error message.
+
+```v
+fn find(id int) ?string {
+    if id == 1 { return 'Alice' }
+    return none
+}
+```
+
+## Handling with `or {}`
+
+Every Option and Result must be handled. The `or {}` block runs when the value is `none` or an error. Inside it, `err` holds the error value:
+
+```v
+repo := Repo{users: [User{1, 'Andrew'}, User{10, 'Charles'}]}
+
+user := repo.find_user_by_id(10) or {
+    println(err) // "User 10 not found" if it were missing
+    return
+}
+println(user.name) // "Charles"
+```
+
+### Providing a default value
+
+Return a fallback value from the `or` block (must match the content type):
+
+```v
+fn do_something(s string) !string {
+    if s == 'foo' { return 'foo' }
+    return error('invalid string')
+}
+
+a := do_something('foo') or { 'default' } // 'foo'
+b := do_something('bar') or { 'default' } // 'default'
+```
+
+### Early exit
+
+Use `return`, `break`, `continue`, `panic`, or `exit` inside `or {}` to abort the current scope:
+
+```v
+user := repo.find_user_by_id(7) or { return }
+```
+
+V has no forced-unwrap operator (like Rust's `unwrap()` or Swift's `!`). To replicate that behavior explicitly:
+
+```v
+user := repo.find_user_by_id(7) or { panic(err) }
+```
+
+### Comparing error types
+
+Use `is` to distinguish error types inside an `or` block:
+
+```v
+import io
+
+x := read() or {
+    if err is io.Eof {
+        println('end of file')
+    }
+    return
+}
+```
+
+## Propagation with `!`
+
+Append `!` (or `?`) after a call to propagate the error to the caller automatically. This is equivalent to `or { return err }`:
+
+```v
+import net.http
+
+fn f(url string) !string {
+    resp := http.get(url)!   // propagate on error
+    return resp.body
+}
+```
+
+The enclosing function must also return a `!` or `?` type. In `main()`, propagation causes a `panic`.
+
+<Note>
+Use `?` on a call when it returns an Option; use `!` when it returns a Result. Mixing them causes a compile error.
+</Note>
+
+## `if` unwrapping (guard syntax)
+
+`if result := expr {}` binds the unwrapped value to a new variable in the success branch. `err` is available in the `else` branch:
+
+```v
+import net.http
+
+if resp := http.get('https://google.com') {
+    println(resp.body) // resp is http.Response, not an option
+} else {
+    println(err)
+}
+```
+
+This also works for map access and array indexing:
+
+```v
+m := {'foo': 'bar'}
+
+if v := m['foo'] {
+    println(v) // bar
+} else {
+    println('not found')
+}
+```
+
+And for functions returning a Result:
+
+```v
+fn res() !int { return 42 }
+
+if v := res() {
+    println(v) // 42
+}
+```
+
+`if` unwrapping can also be used as an expression that returns a value:
+
+```v
+struct User { name string }
+
+arr := [User{'John'}]
+
+u_name := if v := arr[0] {
+    v.name
+} else {
+    'Unnamed'
+}
+println(u_name) // John
+```
+
+## Custom error types
+
+Implement the `IError` interface to create typed, structured errors. `IError` requires `msg() string` and `code() int`. Embed the builtin `Error` struct to get empty default implementations and only override what you need:
+
+```v
+struct PathError {
+    Error        // provides default msg() and code()
+    path string
+}
+
+fn (err PathError) msg() string {
+    return 'Failed to open path: ${err.path}'
+}
+
+fn try_open(path string) ! {
+    return PathError{path: path} // V automatically casts to IError
+}
+
+fn main() {
+    try_open('/tmp') or { panic(err) }
+}
+```
+
+You can also use the optional `implements` keyword for explicit intent:
+
+```v
+struct PathError implements IError {
+    Error
+    path string
+}
+```
+
+## Multiple return values with errors
+
+When a function returns multiple values, wrap them in a result tuple:
+
+```v
+fn multi_return(v int) !(int, int) {
+    if v < 0 {
+        return error('must be positive')
+    }
+    return v, v * v
+}
+
+a, b := multi_return(5)!
+println('${a}, ${b}') // 5, 25
+```
+
+## Summary of handling strategies
+
+<AccordionGroup>
+  <Accordion title="1. Propagate with !">
+    Forward the error to the calling function. The enclosing function must also return `!` or `?`.
+
+    ```v
+    fn f(url string) !string {
+        resp := http.get(url)!
+        return resp.body
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="2. Early exit with or {}">
+    Stop execution of the current block on error.
+
+    ```v
+    user := repo.find_user_by_id(7) or { return }
+    ```
+  </Accordion>
+
+  <Accordion title="3. Default value with or {}">
+    Substitute a fallback value when the result is an error or none.
+
+    ```v
+    value := might_fail() or { 'default' }
+    ```
+  </Accordion>
+
+  <Accordion title="4. If-unwrapping">
+    Branch on success or failure, binding the result to a scoped variable.
+
+    ```v
+    if resp := http.get(url) {
+        println(resp.body)
+    } else {
+        println(err)
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Trailing optional parameters
+
+Optional parameters at the end of a function signature can be omitted; V supplies `none` automatically:
+
+```v
+fn connect(url string, timeout ?int) {
+    actual_timeout := timeout or { 1000 }
+    println('${url} -> ${actual_timeout}')
+}
+
+fn main() {
+    connect('https://vlang.io')        // timeout is none → 1000
+    connect('https://vlang.io', 5000)  // timeout is 5000
+}
+```

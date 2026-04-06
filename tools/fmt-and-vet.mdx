@@ -1,0 +1,162 @@
+---
+title: 'Formatting and vetting'
+description: 'Use v fmt to auto-format V code and v vet to catch common mistakes. Both tools integrate with most editors.'
+---
+
+## v fmt
+
+V has an opinionated, built-in code formatter. You do not need to configure style rules — `v fmt` enforces a single consistent style for all V code.
+
+```bash
+v fmt file.v
+```
+
+This prints the formatted output to stdout. To format the file in-place, use `-w`:
+
+```bash
+v fmt -w file.v
+```
+
+To format all `.v` files in the current directory and subdirectories:
+
+```bash
+v fmt -w .
+```
+
+<Tip>
+Set up your editor to run `v fmt -w` on every save. A vfmt pass typically takes under 30ms.
+</Tip>
+
+<Note>
+Always run `v fmt -w file.v` before pushing code. This keeps diffs clean and consistent across contributors.
+</Note>
+
+### Style rules vfmt enforces
+
+vfmt is not configurable by design. It enforces V's official style:
+
+- Tabs for indentation
+- Single blank line between top-level declarations
+- Trailing commas in multi-line expressions
+- Consistent spacing around operators and after keywords
+- Alphabetically sorted imports
+- Removal of unused imports
+
+### Disabling formatting locally
+
+To opt out of formatting for a specific block of code, wrap it with `// vfmt off` and `// vfmt on` comments:
+
+```v
+// vfmt off
+x := [1,   2,   3]   // preserved as-is
+y := [4,5,6]
+// vfmt on
+
+z := [7, 8, 9] // formatted normally
+```
+
+This is useful for alignment-sensitive code such as lookup tables or matrices.
+
+## v vet
+
+`v vet` is a static analysis tool that checks for common mistakes that the compiler allows but are likely bugs. Run it on a file or directory:
+
+```bash
+v vet file.v
+v vet path/
+```
+
+<Warning>
+`v vet` is not a linter for style — use `v fmt` for that. `v vet` flags semantic issues such as shadowed variables, unused expressions, and incorrect format strings.
+</Warning>
+
+### C interop checks
+
+Use `-Wimpure-v` to detect accidental use of C interop symbols (`C.*`) in plain `.v` files. C interop should be isolated to `.c.v` files:
+
+```bash
+v -Wimpure-v vet path/
+```
+
+## v check-md
+
+`v check-md` validates Markdown files, including code blocks inside them. It verifies that all `v` code blocks compile correctly:
+
+```bash
+v check-md file.md
+v check-md .
+```
+
+This is useful when your documentation contains embedded V examples that you want to keep correct.
+
+## v doc
+
+Generate HTML or plain-text documentation from doc comments in your source code:
+
+```bash
+v doc mymodule
+v doc net.http
+```
+
+### Writing doc comments
+
+Documentation is generated from comments placed directly before each declaration. The comment must start with the name of the declaration it documents:
+
+```v
+// clearall clears all bits in the array.
+fn clearall() {
+}
+```
+
+For longer descriptions, use multiple single-line comments:
+
+```v
+// copy_all recursively copies all elements of the array by their value.
+// If dupes is false, all duplicate values are eliminated in the process.
+fn copy_all(dupes bool) {
+    // ...
+}
+```
+
+An overview of the module goes in the first comment after the `module` declaration:
+
+```v
+// mymodule provides utilities for working with custom data formats.
+module mymodule
+```
+
+<Note>
+By convention, doc comments are written in present tense.
+</Note>
+
+### Comment formatting rules
+
+Multi-line comments are merged with spaces unless the line:
+
+- Is empty (creates a paragraph break)
+- Starts with `# ` (rendered as a heading)
+- Starts with `- ` (rendered as a list item)
+- Starts and ends with `|` (rendered as a table row)
+- Contains only `---`, `===`, or similar horizontal rule characters
+
+## Editor integration
+
+Most editors support running `v fmt` on save via their LSP or format-on-save settings.
+
+<AccordionGroup>
+  <Accordion title="VS Code">
+    Install the [V extension](https://marketplace.visualstudio.com/items?itemName=vlanguage.vscode-vlang). It uses `v fmt` as the formatter automatically. Enable **Format On Save** in your VS Code settings.
+  </Accordion>
+
+  <Accordion title="Vim / Neovim">
+    Use the [vim-v](https://github.com/ollykel/v-vim) plugin or configure your LSP client (e.g., nvim-lspconfig with `vls`) to run `v fmt -w %` as the format command.
+  </Accordion>
+
+  <Accordion title="JetBrains IDEs">
+    Use the [V plugin for IntelliJ](https://plugins.jetbrains.com/plugin/20776-vlang). It provides format-on-save support and syntax highlighting.
+  </Accordion>
+
+  <Accordion title="Emacs">
+    Configure a `before-save-hook` to run `v fmt -w` on the current file using a shell command formatter like `reformatter.el`.
+  </Accordion>
+</AccordionGroup>

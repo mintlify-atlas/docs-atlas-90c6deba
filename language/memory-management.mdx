@@ -1,0 +1,219 @@
+---
+title: "Memory management"
+description: "Understand V's memory management modes: GC by default, autofree, arena allocation, and manual unsafe control."
+---
+
+V avoids unnecessary allocations by using value types and string buffers, and by promoting a simple, abstraction-free style. When allocation is necessary, V offers four strategies.
+
+<Tabs>
+  <Tab title="GC (default)">
+    A minimal, high-performance tracing garbage collector (Boehm GC) handles memory automatically. No code changes required.
+  </Tab>
+  <Tab title="Autofree (-autofree)">
+    The compiler inserts `free()` calls at compile time. Handles ~90–100% of objects; the GC cleans up the rest. No code changes required.
+  </Tab>
+  <Tab title="Arena (-prealloc)">
+    Pre-allocates a large memory arena. Suitable for short-lived, single-threaded batch programs such as compilers.
+  </Tab>
+  <Tab title="Manual (-gc none)">
+    Disables the GC entirely. You manage every allocation inside `unsafe {}` blocks using `malloc` and `free`.
+  </Tab>
+</Tabs>
+
+## GC by default
+
+V uses the Boehm GC out of the box. You do not have to think about memory in most programs. To disable the GC and take full manual control:
+
+```bash
+v -gc none myprogram.v
+```
+
+## Autofree mode
+
+Pass `-autofree` to let the compiler insert `free()` calls for you:
+
+```bash
+v -autofree myprogram.v
+```
+
+The compiler analyzes object lifetimes and frees them as soon as they go out of scope, similar to how RAII works in C++, but without requiring the programmer to write any destructors.
+
+<Warning>
+  Autofree is still a work in progress and is not the default. Until it stabilizes, the GC remains the recommended approach for production code.
+</Warning>
+
+### Custom `free()` methods
+
+You can hook into the autofree engine by defining a `free()` method on your types. The compiler calls it at the end of the variable's lifetime, the same way it calls C's `free()` for C types.
+
+```v
+struct MyType {}
+
+@[unsafe]
+fn (data &MyType) free() {
+	// release any resources held by MyType
+}
+```
+
+### Opting out per function
+
+Disable autofree for a single function using the `[manualfree]` attribute:
+
+```v
+@[manualfree]
+fn my_function() {
+	// manually manage memory in this function
+}
+```
+
+Or pass `-manualfree` to disable it globally.
+
+## Arena allocation
+
+```bash
+v -prealloc myprogram.v
+```
+
+Arena (bump-pointer) allocation is the fastest strategy. V pre-allocates a large region of memory and hands out slices from it. Freeing individual objects is a no-op — the entire arena is released at program exit.
+
+<Note>
+  Arena allocation is currently suited only for short-lived, single-threaded, batch-like programs. Do not use it for long-running servers.
+</Note>
+
+## Stack vs heap
+
+V places objects on the stack whenever possible for performance. It promotes them to the heap when their lifetime must outlast the function that created them.
+
+### Stack allocation
+
+Primitive types and small structs are stack-allocated by default:
+
+```v
+struct User {
+	name string
+}
+
+fn test() []int {
+	number := 7      // stack variable
+	user := User{}   // struct on stack
+	numbers := [1, 2, 3] // array on heap, freed on function exit
+	println(number)
+	println(user)
+	println(numbers)
+	numbers2 := [4, 5, 6] // returned — not freed here
+	return numbers2
+}
+```
+
+### Heap promotion
+
+V automatically moves an object to the heap when:
+
+- Its address is stored in a struct field that outlives the creating function.
+- A reference to it is returned from the function.
+
+```v
+struct MyStruct {
+	n int
+}
+
+struct RefStruct {
+	r &MyStruct
+}
+
+fn f() (RefStruct, &MyStruct) {
+	a := MyStruct{ n: 1 } // stays on stack — address never escapes
+	b := MyStruct{ n: 2 } // promoted to heap — reference stored in `e`
+	c := MyStruct{ n: 3 } // promoted to heap — returned by reference
+	e := RefStruct{ r: &b }
+	return e, &c
+}
+```
+
+Here `a` stays on the stack because nothing outside `f()` holds a reference to it. `b` and `c` are heap-allocated because references to them escape the function.
+
+## The `[heap]` struct attribute
+
+Add `@[heap]` to a struct declaration to force all instances of that struct onto the heap, regardless of where they are created:
+
+```v
+@[heap]
+struct MyStruct {
+	n int
+}
+```
+
+Use this when:
+
+- A method stores a reference to `self` somewhere that outlives the method call.
+- The struct is very large and stack space is a concern.
+- You need to return `&self` from a method for method chaining.
+
+```v
+struct RefStruct {
+mut:
+	r &MyStruct
+}
+
+@[heap]
+struct MyStruct {
+	n int
+}
+
+fn (mut r RefStruct) f(s &MyStruct) {
+	r.r = s // safe because MyStruct is always heap-allocated
+}
+```
+
+Without `@[heap]`, the compiler would reject `r.r = s` because `s` might point to a stack object that gets invalidated when its function returns.
+
+<Tip>
+  Prefer redesigning methods over adding `@[heap]`. The attribute prevents certain optimizations. If you only need to call two methods on the same value, store it in a `mut` variable and call them sequentially rather than chaining.
+</Tip>
+
+## Manual memory with `unsafe`
+
+When you disable the GC (`-gc none`), allocate and free memory explicitly inside `unsafe` blocks:
+
+```v
+unsafe {
+	ptr := malloc(64)    // allocate 64 bytes
+	// ... use ptr ...
+	free(ptr)            // release it
+}
+```
+
+You can also force a struct literal onto the heap by prefixing it with `&`:
+
+```v
+struct MyStruct {
+	n int
+}
+
+fn main() {
+	s := &MyStruct{ n: 7 } // explicitly heap-allocated
+	println(s.n)
+}
+```
+
+<Warning>
+  `unsafe` bypasses V's memory-safety guarantees. Use-after-free bugs, null dereferences, and buffer overflows are all possible inside an `unsafe` block. Keep `unsafe` blocks as small as possible and document why they are necessary.
+</Warning>
+
+## Memory safety guarantees (safe mode)
+
+Outside of `unsafe` blocks, V guarantees:
+
+- **No null pointers** — option types (`?T`) handle the absence of a value explicitly.
+- **No use-after-free** — the compiler tracks reference lifetimes and rejects code that would access freed memory.
+- **No buffer overflows** — array and slice bounds are checked at runtime by default (disable with `-no-bounds-checking` only when you are certain the code is correct).
+- **No dangling references** — the compiler rejects returning references to stack-allocated objects that would be invalid after the function returns.
+
+## Summary
+
+| Mode | Flag | GC? | When to use |
+|------|------|-----|-------------|
+| Tracing GC | (default) | Yes | Most programs |
+| Autofree | `-autofree` | Partial | When you want near-zero GC overhead (WIP) |
+| Arena | `-prealloc` | No | Short-lived batch tools, compilers |
+| Manual | `-gc none` | No | Systems programming, embedded targets |

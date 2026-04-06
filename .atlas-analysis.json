@@ -1,0 +1,134 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "V Programming Language",
+  "projectDescription": "A simple, fast, safe, compiled programming language designed for building maintainable software, with a C-like syntax, zero-dependency compilation, and built-in tooling.",
+  "theme": "palm",
+  "primaryColor": "#5c84bc",
+  "lightColor": "#536b8a",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Language Guide",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Language",
+            "pages": [
+              "language/basics",
+              "language/types",
+              "language/functions",
+              "language/structs-and-interfaces",
+              "language/error-handling"
+            ]
+          },
+          {
+            "group": "Advanced Features",
+            "pages": [
+              "language/concurrency",
+              "language/memory-management",
+              "language/generics",
+              "language/conditional-compilation"
+            ]
+          },
+          {
+            "group": "Tooling",
+            "pages": [
+              "tools/compiler",
+              "tools/fmt-and-vet",
+              "tools/testing",
+              "tools/package-management"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/web-development",
+              "guides/orm",
+              "guides/c-interop",
+              "guides/cross-compilation"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Standard Library",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "stdlib/overview"
+            ]
+          },
+          {
+            "group": "Core Modules",
+            "pages": [
+              "stdlib/os",
+              "stdlib/strings",
+              "stdlib/math",
+              "stdlib/time"
+            ]
+          },
+          {
+            "group": "Networking & Web",
+            "pages": [
+              "stdlib/net",
+              "stdlib/json",
+              "stdlib/veb"
+            ]
+          },
+          {
+            "group": "Data & Utilities",
+            "pages": [
+              "stdlib/crypto",
+              "stdlib/sync",
+              "stdlib/io"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Compiles itself in under 1 second with zero library dependencies",
+    "Performance comparable to C via human-readable C backend",
+    "Safety by default: no null, no globals, no undefined behavior",
+    "Automatic C to V translation",
+    "Flexible memory management: GC, manual, arena, or autofree",
+    "Built-in web framework (veb) and ORM",
+    "Hot code reloading",
+    "Cross-platform compilation including JavaScript and WebAssembly backends",
+    "Built-in formatter, tester, documentation generator, and package manager",
+    "Simple, Go-like syntax learnable in a weekend"
+  ],
+  "publicApiSurface": [
+    "v run <file>",
+    "v build <file>",
+    "v fmt -w <file>",
+    "v test <path>",
+    "v doc <module>",
+    "v install <package>",
+    "v up",
+    "v self",
+    "v new <project>",
+    "v init",
+    "v symlink",
+    "v vet <path>",
+    "v translate <c-file>",
+    "fn main()",
+    "import <module>",
+    "struct / interface / enum / type / union declarations",
+    "fn / method declarations",
+    "?Type (Option) / !Type (Result) error handling",
+    "spawn / go concurrency primitives",
+    "sql ORM syntax",
+    "veb.Context / veb.Result web framework types"
+  ]
+}

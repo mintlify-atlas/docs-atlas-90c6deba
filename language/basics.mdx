@@ -1,0 +1,519 @@
+---
+title: 'Basics'
+description: 'Hello World, variables, control flow, constants, and builtin functions in V.'
+---
+
+## Hello World
+
+Every V program starts with a `fn main()` entry point. In single-file programs or scripts you can omit it entirely.
+
+```v
+fn main() {
+    println('hello world')
+}
+```
+
+Run it with:
+
+```bash
+v run hello.v
+```
+
+Or compile without running:
+
+```bash
+v hello.v
+```
+
+<Note>
+In single-file programs `fn main()` is optional. V treats everything after the first assignment or function call as the implicit main body. All declarations must still come before that point.
+</Note>
+
+## Comments
+
+```v
+// This is a single line comment.
+/*
+This is a multiline comment.
+   /* It can be nested. */
+*/
+```
+
+## Variables
+
+Variables are declared and initialized with `:=`. A variable must always have an initial value — there is no uninitialized state.
+
+```v
+name := 'Bob'
+age := 20
+large_number := i64(9999999999)
+println(name)
+println(age)
+println(large_number)
+```
+
+The type is inferred from the right-hand side. To pick a specific type use a type conversion: `T(v)`.
+
+<Note>
+V only allows defining variables inside functions. Global variables are not permitted by default. All variable and function names must use `snake_case`; type names use `PascalCase`.
+</Note>
+
+### Mutable variables
+
+Variables are **immutable by default**. Declare with `mut` to allow reassignment.
+
+```v
+mut age := 20
+println(age)
+age = 21
+println(age)
+```
+
+`:=` declares and initializes. `=` assigns to an already-declared variable.
+
+### Swapping values
+
+Multiple variables can be reassigned in one line, which also allows in-place swapping without a temporary variable:
+
+```v
+mut a := 0
+mut b := 1
+println('${a}, ${b}') // 0, 1
+a, b = b, a
+println('${a}, ${b}') // 1, 0
+```
+
+### Ignoring values
+
+Use `_` to discard a return value without triggering an "unused variable" warning:
+
+```v
+fn foo() (int, int) {
+    return 2, 3
+}
+
+c, _ := foo()
+print(c)
+```
+
+### Variable shadowing
+
+V does **not** allow shadowing a variable from a parent scope. This is a compile-time error:
+
+```v
+fn main() {
+    a := 10
+    {
+        a := 20 // error: redefinition of `a`
+    }
+}
+```
+
+<Note>
+Field shadowing (a struct field with the same name as an embedded struct's field) is allowed. Variable shadowing is not.
+</Note>
+
+## Symbol visibility
+
+By default all functions, types, and constants are private to their module. Prefix with `pub` to export:
+
+```v
+pub fn public_function() {
+}
+
+fn private_function() {
+}
+```
+
+## Constants
+
+Constants are declared with `const` at the module level (outside functions). Their values can never be changed.
+
+```v
+const pi = 3.14
+const world = '世界'
+
+println(pi)
+println(world)
+```
+
+V constants are more flexible than in most languages — they can hold complex values like structs, arrays, and the results of function calls:
+
+```v
+struct Color {
+    r int
+    g int
+    b int
+}
+
+fn rgb(r int, g int, b int) Color {
+    return Color{r: r, g: g, b: b}
+}
+
+const numbers = [1, 2, 3]
+const red = Color{r: 255, g: 0, b: 0}
+const blue = rgb(0, 0, 255)
+
+println(numbers)
+println(red)
+println(blue)
+```
+
+Make a constant public with `pub const`:
+
+```v
+module mymodule
+
+pub const golden_ratio = 1.61803
+```
+
+Outside `module main`, constants must be prefixed with their module name (e.g., `math.pi`).
+
+## Control flow
+
+### If / else
+
+```v
+a := 10
+b := 20
+if a < b {
+    println('${a} < ${b}')
+} else if a > b {
+    println('${a} > ${b}')
+} else {
+    println('${a} == ${b}')
+}
+```
+
+No parentheses around the condition. Braces are always required.
+
+V has no ternary operator. Use `if` as an expression instead:
+
+```v
+num := 777
+s := if num % 2 == 0 { 'even' } else { 'odd' }
+println(s) // "odd"
+```
+
+### Match
+
+`match` is a concise alternative to chained `if / else if`:
+
+```v
+os := 'windows'
+match os {
+    'darwin' { println('macOS.') }
+    'linux'  { println('Linux.') }
+    else     { println(os) }
+}
+```
+
+`match` is also an expression that returns a value:
+
+```v
+number := 2
+s := match number {
+    1    { 'one' }
+    2    { 'two' }
+    else { 'many' }
+}
+```
+
+Use range patterns with `...` (inclusive):
+
+```v
+c := `v`
+typ := match c {
+    `0`...`9` { 'digit' }
+    `A`...`Z` { 'uppercase' }
+    `a`...`z` { 'lowercase' }
+    else      { 'other' }
+}
+println(typ) // 'lowercase'
+```
+
+When matching an enum, all variants must be covered (no `else` needed when exhaustive):
+
+```v
+enum Color {
+    red
+    blue
+    green
+}
+
+fn is_red_or_blue(c Color) bool {
+    return match c {
+        .red, .blue { true }
+        .green      { false }
+    }
+}
+```
+
+### For loops
+
+V has a single `for` keyword with several forms.
+
+<Tabs>
+  <Tab title="Range">
+    ```v
+    // Prints 0 1 2 3 4
+    for i in 0 .. 5 {
+        print(i)
+    }
+    ```
+    `low..high` is an **exclusive** range.
+  </Tab>
+  <Tab title="Array">
+    ```v
+    numbers := [1, 2, 3, 4, 5]
+    for num in numbers {
+        println(num)
+    }
+
+    names := ['Sam', 'Peter']
+    for i, name in names {
+        println('${i}) ${name}')
+    }
+    ```
+  </Tab>
+  <Tab title="Map">
+    ```v
+    m := {
+        'one': 1
+        'two': 2
+    }
+    for key, value in m {
+        println('${key} -> ${value}')
+    }
+    ```
+    Use `_` to ignore either key or value.
+  </Tab>
+  <Tab title="Condition (while)">
+    ```v
+    mut sum := 0
+    mut i := 0
+    for i <= 100 {
+        sum += i
+        i++
+    }
+    println(sum) // "5050"
+    ```
+  </Tab>
+  <Tab title="Infinite">
+    ```v
+    mut num := 0
+    for {
+        num += 2
+        if num >= 10 {
+            break
+        }
+    }
+    println(num) // "10"
+    ```
+  </Tab>
+  <Tab title="C-style">
+    ```v
+    for i := 0; i < 10; i += 2 {
+        if i == 6 {
+            continue
+        }
+        println(i)
+    }
+    ```
+  </Tab>
+</Tabs>
+
+To mutate array elements while looping, declare the loop variable as `mut`:
+
+```v
+mut numbers := [0, 1, 2]
+for mut num in numbers {
+    num++
+}
+println(numbers) // [1, 2, 3]
+```
+
+#### Labelled break and continue
+
+`break` and `continue` target the innermost loop by default. Use a label to target an outer loop:
+
+```v
+outer: for i := 4; true; i++ {
+    println(i)
+    for {
+        if i < 7 {
+            continue outer
+        } else {
+            break outer
+        }
+    }
+}
+// prints 4, 5, 6, 7
+```
+
+### In operator
+
+`in` checks whether an array or map contains an element (or key). Use `!in` for the negation:
+
+```v
+nums := [1, 2, 3]
+println(1 in nums)  // true
+println(4 !in nums) // true
+```
+
+```v
+m := {
+    'one': 1
+    'two': 2
+}
+println('one' in m)    // true
+println('three' !in m) // true
+```
+
+<Note>
+For maps, `in` checks for key existence, not value membership.
+</Note>
+
+`in` also keeps boolean conditions compact. V optimizes these without creating a temporary array at runtime:
+
+```v
+enum Token { plus minus div mult }
+
+struct Parser { token Token }
+
+parser := Parser{}
+if parser.token in [.plus, .minus, .div, .mult] {
+    // ...
+}
+```
+
+## Defer
+
+`defer {}` executes the block when the surrounding scope exits, regardless of how it exits. This is useful for pairing resource acquisition with cleanup:
+
+```v
+import os
+
+fn read_log() ! {
+    mut f := os.open('log.txt')!
+    defer { f.close() }
+    // f.close() is called here on any return path
+}
+```
+
+Multiple deferred blocks in the same scope run in **reverse order**:
+
+```v
+fn main() {
+    defer { println('Program finish.') }
+    println('Loop start.')
+    for i in 1 .. 4 {
+        defer { println('Deferred execution for ${i}. Defer 1.') }
+        defer { println('Deferred execution for ${i}. Defer 2.') }
+        println('Loop iteration: ${i}')
+    }
+    println('Loop done.')
+}
+```
+
+Use `defer(fn) {}` when you need to defer to the function's end even from inside an inner scope (e.g., nested `if` or `for`).
+
+## Goto
+
+`goto` jumps unconditionally to a label within the same function. It requires `unsafe` because it can bypass variable initialization or jump past freed memory:
+
+```v
+if x {
+    if y {
+        unsafe {
+            goto my_label
+        }
+    }
+}
+my_label:
+```
+
+<Warning>
+Prefer labelled `break` / `continue` over `goto` whenever possible. Those do not risk violating memory safety.
+</Warning>
+
+## Builtin functions
+
+<AccordionGroup>
+  <Accordion title="print / println">
+    ```v
+    println('hello')   // prints with newline
+    print('no newline')
+    ```
+
+    `println` accepts any type — strings, numbers, arrays, maps, structs:
+
+    ```v
+    struct User { name string; age int }
+
+    println(1)
+    println('hi')
+    println([1, 2, 3])
+    println(User{name: 'Bob', age: 20})
+    ```
+  </Accordion>
+
+  <Accordion title="eprint / eprintln">
+    Same as `print` / `println` but write to **stderr**:
+
+    ```v
+    eprintln('something went wrong')
+    ```
+  </Accordion>
+
+  <Accordion title="exit / panic">
+    ```v
+    exit(0)           // terminate with exit code
+    panic('oh no!')   // print message + backtrace, exit with code 1
+    ```
+  </Accordion>
+
+  <Accordion title="dump">
+    `dump(expr)` traces the source location, expression text, and value at runtime — ideal for quick debugging:
+
+    ```v
+    fn factorial(n u32) u32 {
+        if dump(n <= 1) {
+            return dump(1)
+        }
+        return dump(n * factorial(n - 1))
+    }
+
+    fn main() {
+        println(factorial(5))
+    }
+    ```
+
+    Output:
+    ```
+    [factorial.v:2] n <= 1: false
+    [factorial.v:3] 1: 1
+    [factorial.v:5] n * factorial(n - 1): 120
+    120
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Custom print representation
+
+Define a `str() string` method on any type to control how it is printed:
+
+```v
+struct Color {
+    r int
+    g int
+    b int
+}
+
+pub fn (c Color) str() string {
+    return '{${c.r}, ${c.g}, ${c.b}}'
+}
+
+red := Color{r: 255, g: 0, b: 0}
+println(red) // {255, 0, 0}
+```

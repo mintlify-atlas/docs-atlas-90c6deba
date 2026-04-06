@@ -1,0 +1,345 @@
+---
+title: "C interop"
+description: "Call C functions from V, declare C structs, pass flags, use pkg-config, export V functions to C, and translate existing C code."
+---
+
+V compiles to C, which makes C interoperability straightforward. You can call any C library,
+declare C structs and functions on the V side, pass compilation flags, and even export V
+functions to be called from C.
+
+<Note>
+C interop declarations belong in `.c.v` files. These files are only compiled by the C
+backend, which keeps your plain `.v` files free of C-specific code.
+</Note>
+
+## Including C headers
+
+Use `#include` to add a C header to the generated C code. V does not parse the header, so
+you must also redeclare the functions and types you want to use.
+
+```v ignore
+#include <stdio.h>
+#include "mylib/mylib.h"
+```
+
+## Declaring C functions
+
+Redeclare C functions with a `fn C.` prefix. You only need to declare the ones you use.
+
+```v ignore
+// int dprintf(int fd, const char *format, ...)
+fn C.dprintf(fd int, const_format &char, ...voidptr) int
+```
+
+Then call them like any V function:
+
+```v
+#include <stdio.h>
+
+fn C.dprintf(fd int, const_format &char, ...voidptr) int
+
+value := 12345
+x := C.dprintf(1, c'value: %d\n', value)
+```
+
+<Note>
+Prefix `const` parameters with `const_` in V redeclarations (e.g. `const_format &char`
+for `const char *format`). This matters when compiling with `-cstrict` or C static analysis
+tools.
+</Note>
+
+Key differences from regular V functions:
+- No body (defined in C)
+- Name starts with `C.`
+- Names may use capital letters (V function names are snake_case)
+- Use `...voidptr` for C variadic functions (`printf`, `scanf`, etc.)
+
+## Declaring C structs
+
+Redeclare C structs on the V side to access their members. You only need to include the
+fields you intend to use.
+
+```v ignore
+struct C.sqlite3 {}
+
+struct C.sqlite3_stmt {}
+```
+
+For structs declared with `typedef struct SomeName { ... } TypeName;` in C headers, use
+the `@[typedef]` attribute and the typedef name:
+
+```v ignore
+@[typedef]
+pub struct C.SDL_Window {}
+```
+
+Sub-structures can be flattened:
+
+```v ignore
+// Original C:
+// struct SomeCStruct {
+//     uint8_t implTraits;
+//     union { struct { void* data; size_t size; }; DataView view; };
+// };
+
+pub struct C.SomeCStruct {
+    implTraits  u8
+    data        voidptr
+    size        usize
+    view        C.DataView
+}
+```
+
+## Passing C compilation flags
+
+Use `#flag` directives at the top of a `.c.v` file to pass flags to the C compiler.
+
+```v ignore
+#flag -lSDL2
+#flag -I/usr/local/include
+#flag -L/usr/local/lib
+#flag linux -lsdl2
+#flag windows -DWIN32
+```
+
+Supported flag types:
+
+| Directive | Purpose |
+|-----------|---------|
+| `-I path` | Add include search path |
+| `-L path` | Add library search path |
+| `-l name` | Link a library |
+| `-D NAME` | Set a preprocessor define |
+| `/path/to/lib.a` | Link a static library |
+
+You can also pass flags on the command line:
+
+```bash
+v -cc clang -cflags "-fsanitize=address" myapp.v
+v -ldflags "-static" myapp.v
+```
+
+## Using pkg-config
+
+The `#pkgconfig` directive queries pkg-config to get compiler and linker flags automatically:
+
+```v ignore
+#pkgconfig r_core
+// Equivalent to:
+#pkgconfig --cflags --libs r_core
+```
+
+Check for a pkg-config at compile time before using it:
+
+```v ignore
+$if $pkgconfig('mysqlclient') {
+    #pkgconfig mysqlclient
+} $else $if $pkgconfig('mariadb') {
+    #pkgconfig mariadb
+}
+```
+
+## Type mapping
+
+### Numeric types
+
+| V type | C equivalent |
+|--------|-------------|
+| `i8` | `signed char` / `int8_t` |
+| `i16` | `short` / `int16_t` |
+| `i32` | `int` / `int32_t` |
+| `i64` | `long` / `int64_t` |
+| `u8` | `unsigned char` / `uint8_t` |
+| `u16` | `unsigned short` / `uint16_t` |
+| `u32` | `unsigned int` / `uint32_t` |
+| `u64` | `unsigned long` / `uint64_t` |
+| `f32` | `float` |
+| `f64` | `double` |
+| `isize` | `ssize_t` |
+| `usize` | `size_t` |
+
+### Pointer types
+
+| V type | C equivalent |
+|--------|-------------|
+| `voidptr` | `void*` |
+| `&char` | `char*` |
+| `&&char` | `char**` |
+| `&u8` | `byte*` / `uint8_t*` |
+
+Pointer declaration order is reversed: C's `int *p` becomes `&int` in V.
+
+### Passing strings and arrays to C
+
+```v ignore
+s := 'hello'
+// Pass the underlying C string (char*)
+C.some_c_fn(s.str)
+// Do NOT pass &s — that gives a pointer to the V string struct itself
+
+arr := [1, 2, 3]
+// Pass a pointer to the array elements
+C.some_c_fn(arr.data)
+// Do NOT pass &arr
+```
+
+Convert a C string to a V string:
+
+```v ignore
+v_str := unsafe { cstring_to_vstring(c_str) }
+// Or if you already know the length:
+v_str2 := unsafe { &char(c_str).vstring_with_len(len) }
+```
+
+## Using unsafe blocks
+
+C pointer operations require `unsafe {}`:
+
+```v ignore
+mut p := unsafe { malloc(2) }
+unsafe {
+    p[0] = `h`
+    p[1] = `i`
+    p++
+}
+```
+
+Keep `unsafe` blocks as small as possible and add a comment explaining why they are needed.
+
+## Complete example: SQLite
+
+```v ignore
+#flag freebsd -I/usr/local/include -L/usr/local/lib
+#flag -lsqlite3
+#include "sqlite3.h"
+
+pub struct C.sqlite3 {}
+pub struct C.sqlite3_stmt {}
+
+type FnSqlite3Callback = fn (voidptr, int, &&char, &&char) int
+
+fn C.sqlite3_open(&char, &&C.sqlite3) int
+fn C.sqlite3_close(&C.sqlite3) int
+fn C.sqlite3_column_int(stmt &C.sqlite3_stmt, n int) int
+fn C.sqlite3_prepare_v2(&C.sqlite3, &char, int, &&C.sqlite3_stmt, &&char) int
+fn C.sqlite3_step(&C.sqlite3_stmt)
+fn C.sqlite3_finalize(&C.sqlite3_stmt)
+fn C.sqlite3_exec(db &C.sqlite3, sql &char, cb FnSqlite3Callback, cb_arg voidptr, emsg &&char) int
+fn C.sqlite3_free(voidptr)
+
+fn my_callback(arg voidptr, howmany int, cvalues &&char, cnames &&char) int {
+    unsafe {
+        for i in 0 .. howmany {
+            print('| ${cstring_to_vstring(cnames[i])}: ${cstring_to_vstring(cvalues[i]):20} ')
+        }
+    }
+    println('|')
+    return 0
+}
+
+fn main() {
+    db := &C.sqlite3(unsafe { nil })
+    C.sqlite3_open(c'users.db', &db)
+
+    query := 'select count(*) from users'
+    stmt := &C.sqlite3_stmt(unsafe { nil })
+    C.sqlite3_prepare_v2(db, &char(query.str), -1, &stmt, 0)
+    C.sqlite3_step(stmt)
+    nr_users := C.sqlite3_column_int(stmt, 0)
+    C.sqlite3_finalize(stmt)
+    println('There are ${nr_users} users in the database.')
+
+    error_msg := &char(unsafe { nil })
+    query_all := 'select * from users'
+    rc := C.sqlite3_exec(db, &char(query_all.str), my_callback, voidptr(0), &error_msg)
+    if rc != C.SQLITE_OK {
+        eprintln(unsafe { cstring_to_vstring(error_msg) })
+        C.sqlite3_free(error_msg)
+    }
+    C.sqlite3_close(db)
+}
+```
+
+## Calling V from C
+
+Generate a C file from your V source, then compile it together with your C project:
+
+```bash
+v -o mylib.c mylib.v
+```
+
+By default, V functions are exported as `module__function_name` in C. Use the `@[export]`
+attribute to set a custom name:
+
+```v ignore
+@[export: 'my_custom_name']
+fn my_function() {
+}
+```
+
+## Translating C to V
+
+V can translate C source files to readable V code using Clang's AST. Clang must be
+installed.
+
+```bash
+v translate file.c
+```
+
+To generate a V wrapper module for an entire C library:
+
+```bash
+v translate wrapper path/to/c_library/src
+```
+
+<AccordionGroup>
+  <Accordion title="When to translate vs. when to call C directly">
+    Call C directly when you have well-tested C code you don't plan to modify.
+
+    Translate to V when you want to:
+    - Develop the codebase further in a single language
+    - Eliminate build flags and include file management
+    - Make cross-compilation straightforward
+  </Accordion>
+  <Accordion title="Including C code inside a V module">
+    Place your C code in a subdirectory of your module and reference it with `@VMODROOT`:
+
+    ```v ignore
+    #flag -I @VMODROOT/c
+    #flag @VMODROOT/c/implementation.o
+    #include "header.h"
+    ```
+
+    V will look for `implementation.o`. If not found, it compiles `implementation.c` to
+    produce it.
+  </Accordion>
+  <Accordion title="Resolving header conflicts">
+    When C headers conflict (e.g., a library defines names that clash with Windows SDK
+    names), use `#preinclude` and `#postinclude`:
+
+    ```v ignore
+    #preinclude "pre_include.h"   // before V's built-in libraries
+    #include "include.h"
+    #postinclude "post_include.h" // after all V code generation
+    ```
+
+    These are advanced escape hatches for difficult interop situations. Use them as a
+    last resort.
+  </Accordion>
+</AccordionGroup>
+
+## Memory management
+
+V uses the Boehm garbage collector by default.
+
+- You can pass a C-allocated pointer to V, but C remains responsible for freeing it.
+  Do not let V hold the only reference to a pointer that C will free.
+- When passing a V pointer to C, V must retain a visible reference to it. Otherwise the
+  GC may collect the memory while C is still using it.
+- Tag `fn C.` declarations that accept pointers with `@[keep_args_alive]` to prevent the
+  GC from freeing the pointed-to memory during the call.
+
+```v ignore
+@[keep_args_alive]
+fn C.process_data(data &u8, len usize)
+```

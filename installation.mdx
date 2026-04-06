@@ -1,0 +1,210 @@
+---
+title: "Installation"
+description: "Install V on Linux, macOS, Windows, Docker, FreeBSD, OpenBSD, Android (Termux), and Void Linux."
+---
+
+## Prerequisites
+
+You need `git` and a C compiler. On most systems these are already present. If not:
+
+- **Ubuntu/Debian** — `sudo apt install git build-essential make`
+- **Windows** — install [Git for Windows](https://git-scm.com/download/win); a C compiler is downloaded automatically
+
+V ships with the [Tiny C Compiler (tcc)](https://repo.or.cz/w/tinycc.git), so you do not need to install a C compiler manually for development builds. `make` downloads a compatible tcc binary automatically during the build.
+
+<Note>
+For production builds (using the `-prod` flag), use clang, gcc, or Microsoft Visual C++. tcc performs almost no optimizations and is intended for fast development iteration only.
+</Note>
+
+## Install from source
+
+Installing from source is the preferred method. It takes only a few seconds.
+
+<Steps>
+  <Step title="Clone the repository">
+    <CodeGroup>
+
+    ```bash Linux / macOS / WSL
+    git clone --depth=1 https://github.com/vlang/v
+    cd v
+    make
+    ```
+
+    ```bat Windows (CMD)
+    git clone --depth=1 https://github.com/vlang/v
+    cd v
+    make.bat
+    ```
+
+    ```bat Windows (PowerShell)
+    git clone --depth=1 https://github.com/vlang/v
+    cd v
+    ./make.bat
+    ```
+
+    </CodeGroup>
+
+    After the build completes, the `v` executable is at `[path to V repo]/v`.
+
+    <Note>
+    On Windows, use `make.bat` in CMD or `./make.bat` in PowerShell. Do not run plain `make`.
+    </Note>
+  </Step>
+
+  <Step title="Verify the installation">
+    ```bash
+    ./v run examples/hello_world.v
+    ```
+
+    On Windows (CMD shell):
+    ```bat
+    v run examples/hello_world.v
+    ```
+
+    You should see `hello world` printed to the terminal.
+  </Step>
+
+  <Step title="Add V to your PATH (symlink)">
+    It is strongly recommended to add V to your PATH so you can run `v` from anywhere.
+
+    <CodeGroup>
+
+    ```bash Linux / macOS (default: /usr/local/bin)
+    sudo ./v symlink
+    ```
+
+    ```bash Linux / macOS (custom directory)
+    ./v symlink ~/.local/bin
+    ```
+
+    ```bat Windows (run as administrator)
+    v symlink
+    ```
+
+    </CodeGroup>
+
+    <Note>
+    On Windows, open a new shell with administrator privileges before running `v symlink`. After symlinking, restart your shell or editor so the updated PATH is picked up.
+    </Note>
+
+    <Tip>
+    You only need to run `v symlink` once. The symlink remains valid after `v up`, restarts, and reboots. Only re-run it if you move the V repo folder to a different location.
+    </Tip>
+  </Step>
+
+  <Step title="Keep V up to date">
+    ```bash
+    v up
+    ```
+
+    `v up` updates V to the latest version in place.
+  </Step>
+</Steps>
+
+## Platform-specific instructions
+
+### Void Linux
+
+```bash
+# xbps-install -Su base-devel
+# xbps-install libatomic-devel
+$ git clone --depth=1 https://github.com/vlang/v
+$ cd v
+$ make
+```
+
+### FreeBSD
+
+FreeBSD requires the `boehm-gc-threaded` package before building:
+
+```bash
+pkg install boehm-gc-threaded
+git clone --depth=1 https://github.com/vlang/v
+cd v
+make
+```
+
+### OpenBSD
+
+OpenBSD (release 7.8 and later) requires `boehm-gc`, `openssl-3.5`, and GNU `make` (via the `gmake` package):
+
+```bash
+pkg_add boehm-gc openssl%3.5 gmake
+git clone --depth=1 https://github.com/vlang/v
+cd v
+gmake
+```
+
+### Termux / Android
+
+Install the required packages, then clone and build as usual. On Termux, `sudo` is not installed by default — run `./v symlink` directly without `sudo`.
+
+```bash
+pkg install clang libexecinfo libgc libgc-static make git
+pkg update
+git clone --depth=1 https://github.com/vlang/v
+cd v
+make
+./v symlink
+```
+
+<Note>
+There is no need for `sudo ./v symlink` on Termux.
+</Note>
+
+### Docker
+
+```bash
+git clone --depth=1 https://github.com/vlang/v
+cd v
+docker build -t vlang .
+docker run --rm -it vlang:latest
+```
+
+### Docker with Alpine / musl (static binaries)
+
+Use the Alpine image to produce statically linked executables that can be copied to any Linux system without dependencies:
+
+```bash
+git clone --depth=1 https://github.com/vlang/v
+cd v
+docker build -t vlang_alpine - < Dockerfile.alpine
+alias with_alpine='docker run -u 1000:1000 --rm -it -v .:/src -w /src vlang_alpine:latest'
+```
+
+Compile a static binary:
+
+```bash
+with_alpine v -skip-unused -prod -cc gcc -cflags -static -compress examples/hello_world.v
+```
+
+## C compiler details
+
+| Compiler | Use case |
+|---|---|
+| **tcc** (bundled) | Fast development builds; downloaded automatically by `make` |
+| **clang** | Recommended for production builds (`-prod`) |
+| **gcc** | Alternative for production builds |
+| **MSVC** | Windows production builds |
+
+- [Installing a C compiler on Linux and macOS](https://github.com/vlang/v/wiki/Installing-a-C-compiler-on-Linux-and-macOS)
+- [Installing a C compiler on Windows](https://github.com/vlang/v/wiki/Installing-a-C-compiler-on-Windows)
+
+## Editor plugins
+
+Install the [v-analyzer](https://github.com/vlang/v-analyzer) language server to get IDE features (code completion, go-to-definition, diagnostics) in your editor.
+
+| Editor | Plugin |
+|---|---|
+| **VS Code** | [vscode-v-analyzer](https://marketplace.visualstudio.com/items?itemName=VOSCA.vscode-v-analyzer) |
+| **JetBrains IDEs** | [Vlang plugin](https://plugins.jetbrains.com/plugin/20287-vlang/docs/syntax-highlighting.html) |
+| **Vim / Neovim** | Runtime files in [`editors/vim`](https://github.com/vlang/v/tree/master/editors/vim) — also see [awesome-v#vim](https://github.com/vlang/awesome-v#vim) |
+| **Emacs** | [awesome-v#emacs](https://github.com/vlang/awesome-v#emacs) |
+| **Sublime Text 3** | [awesome-v#sublime-text-3](https://github.com/vlang/awesome-v#sublime-text-3) |
+| **Zed** | [zed-v](https://github.com/lv37/zed-v) |
+
+## Troubleshooting
+
+If you run into installation problems, search the [Installation Issues](https://github.com/vlang/v/discussions/categories/installation-issues) discussions on GitHub. Filter by your OS to find existing solutions or open a new discussion.
+
+Also see the [Troubleshooting wiki page](https://github.com/vlang/v/wiki/Troubleshooting) for common issues.

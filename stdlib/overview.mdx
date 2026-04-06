@@ -1,0 +1,136 @@
+---
+title: "Standard Library Overview"
+description: "A guide to V's standard library (vlib) — the built-in modules that ship with every V installation."
+---
+
+V's standard library lives in the `vlib/` directory of the V compiler repository. Every module in `vlib/` is available without any external dependency management — just `import` and go.
+
+<Note>
+  For the full, auto-generated API reference for every module, visit
+  [modules.vlang.io](https://modules.vlang.io).
+</Note>
+
+## Core modules
+
+<CardGroup cols={2}>
+  <Card title="os" icon="hard-drive" href="/stdlib/os">
+    File I/O, directory traversal, environment variables, processes, and
+    cross-platform path utilities.
+  </Card>
+  <Card title="strings" icon="text" href="/stdlib/strings">
+    `strings.Builder` for efficient string construction, plus utilities like
+    similarity comparison and text scanning.
+  </Card>
+  <Card title="math" icon="calculator" href="/stdlib/math">
+    Mathematical constants, trigonometry, logarithms, rounding, and arbitrary
+    precision integers via `math.big`.
+  </Card>
+  <Card title="time" icon="clock" href="/stdlib/time">
+    Current time, UTC, Unix timestamps, formatting, parsing, durations, and
+    sleep.
+  </Card>
+</CardGroup>
+
+## All standard library modules
+
+### System & I/O
+
+| Module | Description |
+|--------|-------------|
+| `os` | File/directory I/O, processes, environment, paths |
+| `io` | Generic reader/writer interfaces |
+| `term` | Terminal colors, cursor movement, and TTY detection |
+| `readline` | Interactive line input with history |
+
+### Strings & Text
+
+| Module | Description |
+|--------|-------------|
+| `strings` | `Builder`, similarity, text scanning |
+| `strconv` | String-to-number and number-to-string conversions |
+| `regex` | Regular expressions |
+| `semver` | Semantic versioning parsing and comparison |
+| `toml` | TOML configuration file parsing |
+
+### Mathematics & Data
+
+| Module | Description |
+|--------|-------------|
+| `math` | Full math library: trig, log, rounding, constants |
+| `math.big` | Arbitrary-precision integers |
+| `rand` | Pseudo-random number generation (multiple backends) |
+| `hash` | FNV, CRC32, and other non-cryptographic hashes |
+| `crypto` | Cryptographic primitives: AES, SHA, HMAC, RSA, and more |
+| `arrays` | Functional helpers for arrays: `flatten`, `min`, `max`, `chunk`, etc. |
+| `maps` | Map utilities: `keys`, `values`, `filter`, `map_values`, etc. |
+| `datatypes` | Common data structures: linked list, heap, set, stack, queue |
+
+### Time
+
+| Module | Description |
+|--------|-------------|
+| `time` | Time, date, duration, formatting, and parsing |
+
+### Networking & Web
+
+| Module | Description |
+|--------|-------------|
+| `net.http` | HTTP client and server |
+| `net.websocket` | WebSocket client and server |
+| `veb` | Full-featured web framework (successor to vweb) |
+| `json` | JSON encoding and decoding |
+
+### Concurrency
+
+| Module | Description |
+|--------|-------------|
+| `sync` | Mutexes, wait groups, channels, and thread pools |
+| `runtime` | CPU count and runtime information |
+| `coroutines` | Stackful coroutines (requires `-d use_coroutines`) |
+
+### Databases
+
+| Module | Description |
+|--------|-------------|
+| `db.sqlite` | SQLite bindings |
+| `db.pg` | PostgreSQL bindings |
+| `db.mysql` | MySQL / MariaDB bindings |
+
+### Encoding & Compression
+
+| Module | Description |
+|--------|-------------|
+| `encoding.base64` | Base64 encode/decode |
+| `encoding.hex` | Hex encode/decode |
+| `encoding.csv` | CSV reader and writer |
+| `compress.gzip` | gzip compression and decompression |
+| `compress.zlib` | zlib compression and decompression |
+
+### CLI & Flags
+
+| Module | Description |
+|--------|-------------|
+| `cli` | Build structured command-line applications with subcommands |
+| `flag` | Simple POSIX-style flag parsing |
+
+## Importing a module
+
+```v
+import os
+import math
+import time
+import strings
+```
+
+All `vlib` modules are imported by their directory path relative to `vlib/`. Sub-packages use dot notation:
+
+```v
+import net.http
+import db.sqlite
+import encoding.base64
+```
+
+<Tip>
+  Use `v doc <module>` to view the documentation for any installed module
+  directly in your terminal. For example: `v doc os`
+</Tip>

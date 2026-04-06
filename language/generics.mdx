@@ -1,0 +1,250 @@
+---
+title: "Generics"
+description: "Write reusable functions and data structures that work with any type using V's generic type parameters."
+---
+
+Generics let you write a single function or struct that works correctly for any type, with full type checking and no runtime overhead. V generates a concrete implementation for each distinct type you use.
+
+## Generic functions
+
+Declare type parameters in square brackets after the function name:
+
+```v
+fn compare[T](a T, b T) int {
+	if a < b {
+		return -1
+	}
+	if a > b {
+		return 1
+	}
+	return 0
+}
+
+println(compare(1, 0))       // 1  — compare[int]
+println(compare(1, 1))       // 0
+println(compare(1, 2))       // -1
+println(compare('1', '0'))   // 1  — compare[string]
+println(compare(1.1, 1.0))   // 1  — compare[f64]
+```
+
+V infers the type parameter from the arguments. You can also specify it explicitly:
+
+```v
+println(compare[int](1, 2))
+println(compare[string]('a', 'b'))
+```
+
+## Generic structs
+
+Use the same bracket syntax on struct declarations:
+
+```v
+struct Stack[T] {
+mut:
+	items []T
+}
+
+fn (mut s Stack[T]) push(val T) {
+	s.items << val
+}
+
+fn (mut s Stack[T]) pop() ?T {
+	if s.items.len == 0 {
+		return none
+	}
+	return s.items.pop()
+}
+
+fn main() {
+	mut s := Stack[int]{}
+	s.push(1)
+	s.push(2)
+	s.push(3)
+	println(s.pop()) // 3
+	println(s.pop()) // 2
+}
+```
+
+## Multiple type parameters
+
+A function or struct can have more than one type parameter:
+
+```v
+struct Pair[A, B] {
+	first  A
+	second B
+}
+
+fn make_pair[A, B](a A, b B) Pair[A, B] {
+	return Pair[A, B]{
+		first:  a
+		second: b
+	}
+}
+
+p := make_pair('hello', 42)
+println(p.first)  // hello
+println(p.second) // 42
+```
+
+## Generic methods on generic structs
+
+Methods on a generic struct must re-declare the same type parameters:
+
+```v
+struct Repo[T] {
+	db DB
+}
+
+fn new_repo[T](db DB) Repo[T] {
+	return Repo[T]{db: db}
+}
+
+fn (r Repo[T]) find_by_id(id int) ?T {
+	table_name := T.name // the type name doubles as a table name
+	return r.db.query_one[T]('select * from ${table_name} where id = ?', id)
+}
+```
+
+When a method's receiver already carries the type parameter, V can infer it from the receiver — so callers can omit `[T]`:
+
+```v
+db := new_db()
+users_repo := new_repo[User](db) // Repo[User]
+posts_repo := new_repo[Post](db) // Repo[Post]
+
+user := users_repo.find_by_id(1)? // inferred as find_by_id[User]
+post := posts_repo.find_by_id(1)? // inferred as find_by_id[Post]
+```
+
+## Type inference
+
+V infers generic type parameters wherever possible. Explicit annotation is required only when inference is ambiguous:
+
+<CodeGroup>
+
+```v inferred.v
+// V infers T = int from the argument
+result := compare(10, 20)
+```
+
+```v explicit.v
+// Explicit when ambiguous or for clarity
+result := compare[f64](10, 20)
+```
+
+</CodeGroup>
+
+<Note>
+  Generic function definitions must always declare their type parameters explicitly in the function signature. Inference only applies at the call site.
+</Note>
+
+## Compile-time type groups
+
+You can constrain a generic parameter to a category of types using compile-time type groups inside `$if` blocks within the generic function:
+
+```v
+fn print_type_info[T](val T) {
+	$if T is $int {
+		println('integer: ${val}')
+	} $else $if T is $float {
+		println('float: ${val}')
+	} $else $if T is string {
+		println('string: ${val}')
+	} $else {
+		println('other type')
+	}
+}
+
+print_type_info(42)       // integer: 42
+print_type_info(3.14)     // float: 3.14
+print_type_info('hello')  // string: hello
+```
+
+Available compile-time type groups:
+
+| Group | Matches |
+|-------|---------|
+| `$int` | `int`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `isize`, `usize` |
+| `$float` | `f32`, `f64` and float literals |
+| `$array` | Arrays and fixed-size arrays |
+| `$map` | Maps |
+| `$struct` | Structs |
+| `$enum` | Enums |
+| `$interface` | Interfaces |
+| `$sumtype` | Sum types |
+| `$function` | Function types |
+| `$option` | Option types |
+
+## Iterating over fields in a generic function
+
+Combine generics with compile-time `$for` to inspect the fields of any struct type:
+
+```v
+fn print_fields[T](val T) {
+	$for field in T.fields {
+		$if field.typ is string {
+			println('${field.name} (string) = ${val.$(field.name)}')
+		} $else $if field.typ is int {
+			println('${field.name} (int) = ${val.$(field.name)}')
+		}
+	}
+}
+
+struct User {
+	name string
+	age  int
+}
+
+print_fields(User{ name: 'Alice', age: 30 })
+// name (string) = Alice
+// age (int) = 30
+```
+
+## Real-world example: a generic map function
+
+```v
+fn map_slice[T, U](items []T, f fn (T) U) []U {
+	mut result := []U{cap: items.len}
+	for item in items {
+		result << f(item)
+	}
+	return result
+}
+
+fn main() {
+	numbers := [1, 2, 3, 4, 5]
+	doubled := map_slice(numbers, fn (n int) int { return n * 2 })
+	println(doubled) // [2, 4, 6, 8, 10]
+
+	words := ['hello', 'world']
+	lengths := map_slice(words, fn (s string) int { return s.len })
+	println(lengths) // [5, 5]
+}
+```
+
+## Summary
+
+<AccordionGroup>
+  <Accordion title="Generic function syntax">
+    ```v
+    fn name[T](param T) T { ... }
+    ```
+  </Accordion>
+  <Accordion title="Generic struct syntax">
+    ```v
+    struct Name[T] {
+        field T
+    }
+    fn (s Name[T]) method() T { ... }
+    ```
+  </Accordion>
+  <Accordion title="Multiple type parameters">
+    ```v
+    fn name[A, B](a A, b B) Pair[A, B] { ... }
+    ```
+  </Accordion>
+  <Accordion title="Type inference">
+    V infers type parameters at call sites from argument types. Use explicit `[T]` when inference is ambiguous.
+  </Accordion>
+</AccordionGroup>

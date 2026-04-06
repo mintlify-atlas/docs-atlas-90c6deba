@@ -1,0 +1,241 @@
+---
+title: 'Package management'
+description: 'Install, update, remove, and publish V packages using the built-in vpm package manager.'
+---
+
+## Concepts
+
+A V **module** is a single folder containing `.v` files. A V **package** is one or more modules distributed together. Packages include a `v.mod` file at the root that describes the package contents.
+
+Installed packages are stored in `~/.vmodules`. You can change this location by setting the `VMODULES` environment variable.
+
+## Package commands
+
+All package operations use the `v` CLI:
+
+```bash
+v [package_command] [param]
+```
+
+| Command | Description |
+|---------|-------------|
+| `v install <package>` | Install a package from VPM |
+| `v remove <package>` | Remove an installed package |
+| `v update <package>` | Update a specific installed package |
+| `v update` | Update all installed packages |
+| `v upgrade` | Upgrade all outdated packages |
+| `v list` | List all installed packages |
+| `v outdated` | Show installed packages that need updates |
+| `v search <query>` | Search for packages on VPM |
+
+## Installing packages
+
+Install a package from [VPM](https://vpm.vlang.io/):
+
+```bash
+v install ui
+```
+
+Install only if the package is not already installed:
+
+```bash
+v install --once ui
+```
+
+Install directly from a Git repository:
+
+```bash
+v install --git https://github.com/vlang/markdown
+```
+
+Install from a Mercurial repository:
+
+```bash
+v install --hg https://hg.example.com/mypackage
+```
+
+## Removing and updating packages
+
+```bash
+v remove ui
+```
+
+```bash
+v update ui
+```
+
+```bash
+v update          # update all packages
+v upgrade         # upgrade all outdated packages
+```
+
+## Listing installed packages
+
+```bash
+v list
+```
+
+Example output:
+
+```
+Installed packages:
+  markdown
+  ui
+```
+
+Check for outdated packages:
+
+```bash
+v outdated
+```
+
+## The v.mod file
+
+Every package must have a `v.mod` file in its root directory. When you create a project with `v new` or `v init`, this file is generated for you.
+
+```bash
+v new mypackage
+```
+
+```
+Input your project description: My nice package.
+Input your project version: (0.0.0) 0.0.1
+Input your project license: (MIT)
+Initialising ...
+Complete!
+```
+
+The generated `v.mod` looks like this:
+
+```v
+Module {
+    name: 'mypackage'
+    description: 'My nice package.'
+    version: '0.0.1'
+    license: 'MIT'
+    dependencies: []
+}
+```
+
+### The dependencies field
+
+List other VPM packages your package depends on in the `dependencies` array:
+
+```v
+Module {
+    name: 'myapp'
+    description: 'My application.'
+    version: '0.1.0'
+    license: 'MIT'
+    dependencies: ['ui', 'markdown']
+}
+```
+
+When someone installs your package, these dependencies are resolved and installed automatically.
+
+## Module naming conventions
+
+- The `module` directive at the top of each `.v` file must match the directory name.
+- When published to VPM, the final package name is prefixed with your GitHub username: `mygithubname.mypackage`.
+- Use lowercase names with no spaces or hyphens — use underscores if needed.
+
+```v
+// In mypackage/mypackage.v
+module mypackage
+
+pub fn hello_world() {
+    println('Hello World!')
+}
+```
+
+Minimal package file structure:
+
+```
+v.mod
+mypackage.v
+```
+
+## Local modules vs installed packages
+
+You can import local modules by placing them in a subdirectory of your project. V resolves imports relative to the nearest `v.mod` file.
+
+For example, with this structure:
+
+```
+myapp/
+├── v.mod
+├── main.v
+└── utils/
+    └── utils.v
+```
+
+In `utils/utils.v`:
+
+```v
+module utils
+
+pub fn greet(name string) string {
+    return 'Hello, ${name}!'
+}
+```
+
+In `main.v`:
+
+```v
+import utils
+
+fn main() {
+    println(utils.greet('world'))
+}
+```
+
+<Note>
+Local modules do not need to be installed or registered anywhere. V finds them automatically based on folder structure relative to `v.mod`.
+</Note>
+
+## Publishing a package
+
+<Steps>
+  <Step title="Create a v.mod file">
+    Run `v new mypackage` or `v init` in your project directory. This creates the required `v.mod` file.
+  </Step>
+
+  <Step title="Initialise a Git repository">
+    If you used `v new` or `v init`, a Git repository is already set up. Otherwise:
+
+    ```bash
+    git init
+    git add .
+    git commit -m "Initial commit"
+    ```
+  </Step>
+
+  <Step title="Push to GitHub">
+    Create a public repository on github.com and push your code to it:
+
+    ```bash
+    git remote add origin https://github.com/yourname/mypackage
+    git push -u origin main
+    ```
+  </Step>
+
+  <Step title="Register on VPM">
+    Go to [https://vpm.vlang.io/new](https://vpm.vlang.io/new) and log in with your GitHub account. Submit your package name and repository URL.
+
+    <Warning>
+    You cannot edit your VPM entry after submitting. Double-check your package name and GitHub URL before registering — these cannot be changed later.
+    </Warning>
+  </Step>
+
+  <Step title="Tag your repository (optional)">
+    Add the `vlang` and `vlang-package` topics to your GitHub repository to improve discoverability in search.
+  </Step>
+</Steps>
+
+## Searching for packages
+
+```bash
+v search json
+```
+
+You can also browse packages at [https://vpm.vlang.io](https://vpm.vlang.io/).

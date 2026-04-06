@@ -1,0 +1,254 @@
+---
+title: "math — Mathematics"
+description: "Mathematical constants, trigonometry, logarithms, rounding, and arbitrary-precision integers."
+---
+
+The `math` module provides a comprehensive set of mathematical functions and constants. All functions operate on `f64` (double-precision floating-point) unless noted otherwise.
+
+```v
+import math
+```
+
+---
+
+## Constants
+
+```v
+math.pi      // 3.14159265358979323846...
+math.e       // 2.71828182845904523536...
+math.tau     // 6.28318530717958647692...  (2π)
+math.phi     // 1.61803398874989484820...  (golden ratio)
+math.sqrt2   // 1.41421356237309504880...
+math.ln2     // 0.69314718055994530941...
+math.ln10    // 2.30258509299404568401...
+math.max_f64 // 1.797693134862315708e+308
+math.max_f32 // 3.402823466385288e+38
+```
+
+---
+
+## Basic operations
+
+### abs, min, max, clamp
+
+These three functions are **generic** — they work with any numeric type.
+
+```v
+println(math.abs(-7))         // 7
+println(math.abs(-3.14))      // 3.14
+
+println(math.min(3, 5))       // 3
+println(math.max(3, 5))       // 5
+
+// Clamp x to the range [a, b]
+println(math.clamp(15.0, 0.0, 10.0))  // 10.0
+println(math.clamp(-5.0, 0.0, 10.0))  // 0.0
+```
+
+**Signatures:**
+
+```v
+pub fn abs[T](a T) T
+pub fn min[T](a T, b T) T
+pub fn max[T](a T, b T) T
+pub fn clamp(x f64, a f64, b f64) f64
+```
+
+---
+
+## Power and roots
+
+```v
+println(math.pow(2.0, 10.0))  // 1024.0
+println(math.sqrt(144.0))     // 12.0
+println(math.cbrt(27.0))      // 3.0
+println(math.hypot(3.0, 4.0)) // 5.0  (√(a² + b²))
+```
+
+**Signatures:**
+
+```v
+pub fn pow(x f64, y f64) f64
+pub fn sqrt(x f64) f64
+pub fn cbrt(x f64) f64
+pub fn hypot(x f64, y f64) f64
+```
+
+---
+
+## Logarithms and exponentials
+
+```v
+println(math.exp(1.0))        // 2.718281828...  (eˣ)
+println(math.log(math.e))     // 1.0             (natural log)
+println(math.log2(1024.0))    // 10.0
+println(math.log10(1000.0))   // 3.0
+```
+
+**Signatures:**
+
+```v
+pub fn exp(x f64) f64
+pub fn log(x f64) f64
+pub fn log2(x f64) f64
+pub fn log10(x f64) f64
+```
+
+---
+
+## Trigonometry
+
+All angles are in **radians**. Use `math.degrees()` and `math.radians()` to convert.
+
+```v
+println(math.sin(math.pi / 2))   // 1.0
+println(math.cos(0.0))            // 1.0
+println(math.tan(math.pi / 4))   // 1.0  (approximately)
+
+// Inverse trig
+println(math.asin(1.0))           // π/2 ≈ 1.5707...
+println(math.acos(1.0))           // 0.0
+println(math.atan(1.0))           // π/4 ≈ 0.7853...
+println(math.atan2(1.0, 1.0))    // π/4
+
+// Angle conversion helpers
+deg := math.degrees(math.pi)   // 180.0
+rad := math.radians(180.0)      // π
+```
+
+**Signatures:**
+
+```v
+pub fn sin(x f64) f64
+pub fn cos(x f64) f64
+pub fn tan(x f64) f64
+pub fn asin(x f64) f64
+pub fn acos(x f64) f64
+pub fn atan(x f64) f64
+pub fn atan2(y f64, x f64) f64
+pub fn degrees(radians f64) f64
+pub fn radians(degrees f64) f64
+```
+
+---
+
+## Rounding
+
+```v
+println(math.floor(3.7))   // 3.0
+println(math.ceil(3.2))    // 4.0
+println(math.round(3.5))   // 4.0  (half away from zero)
+println(math.trunc(3.9))   // 3.0  (truncate toward zero)
+println(math.trunc(-3.9))  // -3.0
+```
+
+**Signatures:**
+
+```v
+pub fn floor(x f64) f64
+pub fn ceil(x f64) f64
+pub fn round(x f64) f64
+pub fn trunc(x f64) f64
+```
+
+---
+
+## NaN and infinity
+
+```v
+nan := math.nan()
+inf := math.inf(1)   // +Inf
+ninf := math.inf(-1) // -Inf
+
+println(math.is_nan(nan))     // true
+println(math.is_inf(inf, 1))  // true  (positive infinity)
+println(math.is_inf(ninf, -1)) // true (negative infinity)
+println(math.is_finite(3.14)) // true
+```
+
+---
+
+## Utility functions
+
+```v
+// Return both min and max in one call
+lo, hi := math.minmax(7.0, 3.0)
+println(lo, hi) // 3.0 7.0
+
+// Sign of a number (-1.0, 0.0, or 1.0; NaN stays NaN)
+println(math.sign(-42.0))  // -1.0
+println(math.sign(0.0))    // 1.0  (copysign convention)
+
+// Digits of an integer in a given base
+d := math.digits(12345, base: 10)
+println(d) // [5, 4, 3, 2, 1]  (least significant first)
+
+// Tolerance comparison
+println(math.close(1.0, 1.0 + 1e-15))     // true  (within 1e-14)
+println(math.veryclose(1.0, 1.0 + 1e-16)) // true  (within 4e-16)
+```
+
+---
+
+## math.big — arbitrary-precision integers
+
+For integers that overflow `i64`, use `math.big`:
+
+```v
+import math.big
+
+a := big.integer_from_string('99999999999999999999999999') or { panic(err) }
+b := big.integer_from_int(42)
+c := a + b
+println(c) // 100000000000000000000000041
+```
+
+<Note>
+  `math.big` supports `+`, `-`, `*`, `/`, `%`, and bitwise operations on
+  integers of arbitrary size. It does **not** support arbitrary-precision
+  floats.
+</Note>
+
+---
+
+## Examples
+
+<CodeGroup>
+
+```v Degrees to radians and trig
+import math
+
+fn main() {
+    angle_deg := 45.0
+    angle_rad := math.radians(angle_deg)
+    println('sin(45°) = ${math.sin(angle_rad):.6f}') // 0.707107
+    println('cos(45°) = ${math.cos(angle_rad):.6f}') // 0.707107
+}
+```
+
+```v Hypotenuse of a right triangle
+import math
+
+fn hypotenuse(a f64, b f64) f64 {
+    return math.sqrt(math.pow(a, 2) + math.pow(b, 2))
+}
+
+fn main() {
+    println(hypotenuse(3.0, 4.0)) // 5.0
+}
+```
+
+```v Clamping a value
+import math
+
+fn lerp(a f64, b f64, t f64) f64 {
+    return a + math.clamp(t, 0.0, 1.0) * (b - a)
+}
+
+fn main() {
+    println(lerp(0.0, 100.0, 0.25))  // 25.0
+    println(lerp(0.0, 100.0, 1.5))   // 100.0 (clamped)
+}
+```
+
+</CodeGroup>

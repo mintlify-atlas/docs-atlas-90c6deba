@@ -1,0 +1,325 @@
+---
+title: 'Functions'
+description: 'Function syntax, multiple return values, variadic functions, closures, lambdas, and higher-order functions in V.'
+---
+
+## Function declaration
+
+Functions are declared with the `fn` keyword. The return type follows the parameter list.
+
+```v
+fn add(x int, y int) int {
+    return x + y
+}
+
+fn sub(x int, y int) int {
+    return x - y
+}
+
+fn main() {
+    println(add(77, 33))
+    println(sub(100, 50))
+}
+```
+
+<Note>
+V does not support function overloading. Each function name must be unique within its module. This simplifies code and makes it easier to reason about.
+</Note>
+
+## Hoisting
+
+All declarations in V — including functions — are hoisted. You can call a function before it is declared in the source file:
+
+```v
+fn main() {
+    println(add(1, 2)) // works even though add is defined below
+}
+
+fn add(a int, b int) int {
+    return a + b
+}
+```
+
+This eliminates the need for header files or thinking about declaration order.
+
+## Multiple return values
+
+A function can return more than one value using a parenthesized type list:
+
+```v
+fn foo() (int, int) {
+    return 2, 3
+}
+
+a, b := foo()
+println(a) // 2
+println(b) // 3
+c, _ := foo() // ignore the second value
+```
+
+### Options/Results with multiple values
+
+Only one `?` or `!` qualifier is allowed per return. To signal an error alongside multiple values, wrap them in a result tuple:
+
+```v
+fn multi_return(v int) !(int, int) {
+    if v < 0 {
+        return error('must be positive')
+    }
+    return v, v * v
+}
+```
+
+## Immutable arguments by default
+
+Function arguments are **immutable** by default, even when references are passed. This means functions are pure with respect to their inputs (unless they perform I/O).
+
+```v
+fn greet(name string) {
+    // name = 'Bob' // compile error — name is immutable
+    println('Hello, ${name}')
+}
+```
+
+<Note>
+V is not a purely functional language, but the immutability-by-default convention makes side effects explicit and auditable.
+</Note>
+
+## Mutable arguments
+
+Mark an argument `mut` to allow the function to modify it. The call site must also use `mut` to make the mutation visible:
+
+```v
+fn multiply_by_2(mut arr []int) {
+    for i in 0 .. arr.len {
+        arr[i] *= 2
+    }
+}
+
+mut nums := [1, 2, 3]
+multiply_by_2(mut nums)
+println(nums) // [2, 4, 6]
+```
+
+The `mut` at the call site (`multiply_by_2(mut nums)`) documents that the function will modify its argument.
+
+<Tip>
+Prefer returning a new value over mutating arguments where practical — e.g., `user = register(user)` rather than `register(mut user)`. Mutation should be reserved for performance-critical paths to avoid unnecessary allocations.
+</Tip>
+
+<Note>
+Primitive types (integers, etc.) cannot be passed as mutable arguments. Only complex types like arrays, maps, and structs support `mut` arguments.
+</Note>
+
+### Mutable receiver (methods)
+
+The same `mut` convention applies to method receivers:
+
+```v
+struct User {
+    name string
+mut:
+    is_registered bool
+}
+
+fn (mut u User) register() {
+    u.is_registered = true
+}
+
+mut user := User{}
+println(user.is_registered) // false
+user.register()
+println(user.is_registered) // true
+```
+
+## Variadic functions
+
+Use `...` before the type to accept a variable number of arguments. They are collected into a slice:
+
+```v
+fn sum(a ...int) int {
+    mut total := 0
+    for x in a {
+        total += x
+    }
+    return total
+}
+
+println(sum())          // 0
+println(sum(1))         // 1
+println(sum(2, 3))      // 5
+
+a := [2, 3, 4]
+println(sum(...a))      // 9 — spread an array with ...
+```
+
+## Anonymous functions
+
+Anonymous functions can be declared inline and assigned to variables:
+
+```v
+double_fn := fn (n int) int {
+    return n + n
+}
+println(double_fn(5)) // 10
+```
+
+They can be passed directly as arguments without intermediate variables:
+
+```v
+fn run(value int, op fn (int) int) int {
+    return op(value)
+}
+
+res := run(5, fn (n int) int {
+    return n + n
+})
+println(res) // 10
+```
+
+Functions can be stored in arrays and maps:
+
+```v
+fn sqr(n int) int  { return n * n }
+fn cube(n int) int { return n * n * n }
+
+fns := [sqr, cube]
+println(fns[0](10)) // 100
+
+fns_map := {'sqr': sqr, 'cube': cube}
+println(fns_map['cube'](2)) // 8
+```
+
+## Lambda expressions
+
+Lambda expressions are compact anonymous functions using `|params| expression` syntax. They are valid only as arguments to higher-order function calls:
+
+```v
+mut a := [1, 2, 3]
+a.sort(|x, y| x > y)           // descending sort
+println(a.map(|x| x * 10))     // [30, 20, 10]
+```
+
+```v
+fn f(cb fn (a int) int) int {
+    return cb(10)
+}
+
+println(f(|x| x + 4)) // 14
+```
+
+## Closures
+
+Anonymous functions can capture variables from the enclosing scope. Captured variables must be listed explicitly in square brackets after `fn`:
+
+```v
+my_int := 1
+my_closure := fn [my_int] () {
+    println(my_int)
+}
+my_closure() // 1
+```
+
+Captured variables are **copied** at the time of closure creation. Later changes to the original do not affect the closure:
+
+```v
+mut i := 1
+func := fn [i] () int {
+    return i
+}
+println(func() == 1) // true
+i = 123
+println(func() == 1) // still true — the closure captured i=1
+```
+
+To build a stateful closure, capture with `mut`:
+
+```v
+fn new_counter() fn () int {
+    mut i := 0
+    return fn [mut i] () int {
+        i++
+        return i
+    }
+}
+
+c := new_counter()
+println(c()) // 1
+println(c()) // 2
+println(c()) // 3
+```
+
+<Note>
+`mut` in a capture list makes the closure's local copy mutable — it does not capture the original variable by reference. To reflect changes outside the closure, capture a reference explicitly.
+</Note>
+
+### Capturing by reference
+
+Use a reference when the closure must read the current value of an outer variable:
+
+```v
+mut i := 0
+mut ref := &i
+print_counter := fn [ref] () {
+    println(*ref)
+}
+
+print_counter() // 0
+i = 10
+print_counter() // 10
+```
+
+## Higher-order functions
+
+Functions are first-class values in V. A function type is expressed as `fn (params) return`:
+
+```v
+fn sqr(n int) int {
+    return n * n
+}
+
+fn run(value int, op fn (int) int) int {
+    return op(value)
+}
+
+println(run(5, sqr)) // 25
+```
+
+### Function type aliases
+
+Use `type` to name a function signature for reuse:
+
+```v
+type Filter = fn (string) string
+
+fn filter(s string, f Filter) string {
+    return f(s)
+}
+
+fn uppercase(s string) string {
+    return s.to_upper()
+}
+
+// V uses duck-typing — uppercase matches Filter without an explicit cast
+println(filter('Hello world', uppercase)) // HELLO WORLD
+```
+
+## Parameter evaluation order
+
+The order in which function arguments are evaluated is **not guaranteed**:
+
+```v
+fn f(a1 int, a2 int, a3 int) {
+    dump(a1 + a2 + a3)
+}
+
+fn main() {
+    f(dump(100), dump(200), dump(300))
+    // 100, 200, 300 may appear in any order
+    // 600 is guaranteed to appear last
+}
+```
+
+<Warning>
+Do not rely on argument evaluation order for correctness. If evaluation order matters, evaluate each argument into a variable before the call.
+</Warning>

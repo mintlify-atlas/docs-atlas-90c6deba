@@ -1,0 +1,353 @@
+---
+title: "time — Time and Date"
+description: "Current time, UTC, Unix timestamps, formatting, parsing, durations, sleep, and time arithmetic."
+---
+
+The `time` module provides everything you need to work with dates, times, and durations in V.
+
+```v
+import time
+```
+
+---
+
+## Getting the current time
+
+```v
+t := time.now()   // local time
+u := time.utc()   // UTC time
+
+println(t.year)   // e.g. 2025
+println(t.month)  // 1–12
+println(t.day)    // 1–31
+println(t.hour)   // 0–23
+println(t.minute) // 0–59
+println(t.second) // 0–59
+println(t.nanosecond) // 0–999999999
+```
+
+**Signatures:**
+
+```v
+pub fn now() Time
+pub fn utc() Time
+```
+
+---
+
+## The Time struct
+
+```v
+pub struct Time {
+pub:
+    year       int
+    month      int
+    day        int
+    hour       int
+    minute     int
+    second     int
+    nanosecond int
+    is_local   bool
+}
+```
+
+### Constructing a Time value
+
+```v
+// From a Unix epoch timestamp (seconds since 1970-01-01 UTC)
+t := time.unix(1_700_000_000)
+
+// From individual fields
+t2 := time.Time.new(time.Time{
+    year:   2025,
+    month:  6,
+    day:    15,
+    hour:   9,
+    minute: 30,
+    second: 0,
+})
+```
+
+**Signatures:**
+
+```v
+pub fn unix(epoch i64) Time
+pub fn Time.new(t Time) Time
+```
+
+---
+
+## Formatting
+
+### Built-in format methods
+
+```v
+t := time.now()
+
+println(t.format())          // "2025-06-15 09:30"        (YYYY-MM-DD HH:mm)
+println(t.format_ss())       // "2025-06-15 09:30:00"     (YYYY-MM-DD HH:mm:ss)
+println(t.format_rfc3339())  // "2025-06-15T09:30:00.000Z"
+```
+
+**Signatures:**
+
+```v
+pub fn (t Time) format() string
+pub fn (t Time) format_ss() string
+pub fn (t Time) format_rfc3339() string
+pub fn (t Time) format_rfc3339_micro() string
+pub fn (t Time) format_rfc3339_nano() string
+```
+
+### Custom format
+
+Use `custom_format` with a format string composed of named tokens:
+
+```v
+println(time.now().custom_format('YYYY-MM-DD'))          // 2025-06-15
+println(time.now().custom_format('DD/MM/YYYY HH:mm:ss')) // 15/06/2025 09:30:00
+println(time.now().custom_format('MMMM Do, YYYY'))       // June 15th, 2025
+```
+
+**Signature:**
+
+```v
+pub fn (t Time) custom_format(s string) string
+```
+
+| Token | Meaning |
+|-------|---------|
+| `YYYY` | 4-digit year |
+| `YY` | 2-digit year |
+| `MMMM` | Full month name |
+| `MMM` | Short month name |
+| `MM` | Zero-padded month |
+| `M` | Month without padding |
+| `DD` | Zero-padded day |
+| `D` | Day without padding |
+| `Do` | Ordinal day (1st, 2nd…) |
+| `HH` | 24h hour, zero-padded |
+| `hh` | 12h hour, zero-padded |
+| `mm` | Minutes, zero-padded |
+| `ss` | Seconds, zero-padded |
+| `A` | AM / PM |
+
+---
+
+## Parsing
+
+```v
+// Parse "YYYY-MM-DD HH:mm:ss" format
+t := time.parse('2025-06-15 09:30:00') or { panic(err) }
+
+// Parse RFC 3339 / ISO 8601
+t2 := time.parse_rfc3339('2025-06-15T09:30:00Z') or { panic(err) }
+```
+
+**Signatures:**
+
+```v
+pub fn parse(s string) !Time
+pub fn parse_rfc3339(s string) !Time
+```
+
+---
+
+## Unix timestamps
+
+```v
+t := time.now()
+
+println(t.unix())       // seconds since epoch  (i64)
+println(t.unix_milli()) // milliseconds
+println(t.unix_micro()) // microseconds
+println(t.unix_nano())  // nanoseconds
+```
+
+---
+
+## Duration type
+
+`time.Duration` is an alias for `i64` representing nanoseconds.
+
+### Predefined constants
+
+```v
+time.nanosecond   // 1
+time.microsecond  // 1_000
+time.millisecond  // 1_000_000
+time.second       // 1_000_000_000
+time.minute       // 60_000_000_000
+time.hour         // 3_600_000_000_000
+time.infinite     // max i64
+```
+
+### Duration methods
+
+```v
+d := 90 * time.second
+
+println(d.seconds())      // 90.0  (f64)
+println(d.minutes())      // 1.5   (f64)
+println(d.milliseconds()) // 90000 (i64)
+println(d.str())          // "1:30.000"
+```
+
+**Signatures:**
+
+```v
+pub fn (d Duration) nanoseconds() i64
+pub fn (d Duration) microseconds() i64
+pub fn (d Duration) milliseconds() i64
+pub fn (d Duration) seconds() f64
+pub fn (d Duration) minutes() f64
+pub fn (d Duration) hours() f64
+pub fn (d Duration) days() f64
+pub fn (d Duration) str() string
+```
+
+---
+
+## Time arithmetic
+
+### Adding durations
+
+```v
+t := time.now()
+
+in_one_hour  := t.add(time.hour)
+tomorrow     := t.add_days(1)
+in_5_minutes := t.add(5 * time.minute)
+next_week    := t.add_days(7)
+```
+
+**Signatures:**
+
+```v
+pub fn (t Time) add(duration_in_nanosecond Duration) Time
+pub fn (t Time) add_seconds(seconds int) Time
+pub fn (t Time) add_days(days int) Time
+```
+
+### Subtracting times
+
+The `-` operator on two `Time` values returns a `Duration`:
+
+```v
+start := time.now()
+// ... do some work ...
+end   := time.now()
+
+elapsed := end - start
+println('Elapsed: ${elapsed.milliseconds()} ms')
+```
+
+### Duration since a past time
+
+```v
+t := time.parse('2020-01-01 00:00:00') or { panic(err) }
+elapsed := time.since(t)
+println('Days since 2020-01-01: ${elapsed.days():.0f}')
+```
+
+**Signature:**
+
+```v
+pub fn since(t Time) Duration
+```
+
+---
+
+## Comparisons
+
+V's `Time` type supports operator overloading, so you can use `==`, `<`, `>`, `<=`, and `>=` directly:
+
+```v
+a := time.now()
+b := a.add_days(1)
+
+println(a < b)   // true
+println(a == b)  // false
+println(b > a)   // true
+```
+
+---
+
+## Sleeping
+
+```v
+// Sleep for 500 milliseconds
+time.sleep(500 * time.millisecond)
+
+// Sleep for 2 seconds
+time.sleep(2 * time.second)
+```
+
+**Signature:**
+
+```v
+pub fn sleep(duration Duration)
+```
+
+---
+
+## Relative time display
+
+```v
+past := time.now().add_days(-3)
+println(past.relative())       // "3 days ago"
+println(past.relative_short()) // "3d ago"
+```
+
+---
+
+## Examples
+
+<CodeGroup>
+
+```v Measure elapsed time
+import time
+
+fn main() {
+    start := time.now()
+    // simulate work
+    time.sleep(200 * time.millisecond)
+    elapsed := time.now() - start
+    println('Done in ${elapsed.milliseconds()} ms')
+}
+```
+
+```v Format and parse a date
+import time
+
+fn main() {
+    t := time.now()
+    formatted := t.format_rfc3339()
+    println(formatted) // e.g. 2025-06-15T09:30:00.000Z
+
+    parsed := time.parse_rfc3339(formatted) or { panic(err) }
+    println('Year: ${parsed.year}')
+}
+```
+
+```v Build a countdown
+import time
+
+fn main() {
+    target := time.parse('2026-01-01 00:00:00') or { panic(err) }
+    diff   := target - time.now()
+    if diff > 0 {
+        println('Days until 2026: ${diff.days():.0f}')
+    } else {
+        println('2026 has already arrived!')
+    }
+}
+```
+
+</CodeGroup>
+
+<Tip>
+  Use `time.utc()` instead of `time.now()` when you need timezone-independent
+  timestamps (e.g., for logs or databases). UTC avoids daylight-saving
+  surprises.
+</Tip>

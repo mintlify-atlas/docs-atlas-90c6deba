@@ -1,0 +1,425 @@
+---
+title: "Conditional compilation"
+description: "Use $if, $for, $embed_file, $env, and environment-specific files to control what gets compiled into your V program."
+---
+
+V's conditional compilation features let you produce different executables from the same codebase, embed files, read environment variables at build time, and reflect over types — all without any runtime overhead.
+
+## `$if` compile-time conditionals
+
+Prefix `if` with `$` to evaluate the condition at compile time. The excluded branch is not compiled into the binary at all.
+
+```v
+fn main() {
+	$if windows {
+		println('Running on Windows')
+	} $else $if linux {
+		println('Running on Linux')
+	} $else $if macos {
+		println('Running on macOS')
+	} $else {
+		println('Running on another platform')
+	}
+
+	$if debug {
+		println('Debug build') // enabled with v -g or v -cg
+	}
+
+	$if prod {
+		println('Production build') // enabled with v -prod
+	}
+
+	// combine conditions
+	$if linux && x64 {
+		println('64-bit Linux')
+	}
+	$if ios || android {
+		println('Mobile device')
+	}
+}
+```
+
+`$if` can also be used as an expression:
+
+```v
+os := $if windows { 'Windows' } $else { 'UNIX' }
+println('Using ${os}')
+```
+
+### Built-in `$if` conditions
+
+| OS | Compilers | Platforms | Other |
+|----|-----------|-----------|-------|
+| `windows`, `linux`, `macos` | `gcc`, `tinyc` | `amd64`, `arm64`, `aarch64` | `debug`, `prod`, `test` |
+| `darwin`, `ios`, `bsd` | `clang`, `mingw` | `i386`, `arm32` | `js`, `glibc`, `prealloc` |
+| `freebsd`, `openbsd`, `netbsd` | `msvc` | `rv64`, `rv32`, `s390x` | `no_bounds_checking`, `freestanding` |
+| `android`, `mach`, `dragonfly` | `cplusplus` | `ppc64le` | `no_segfault_handler`, `no_backtrace` |
+| `gnu`, `hpux`, `haiku`, `qnx` | | `x64`, `x32` | `no_main`, `fast_math`, `threads` |
+| `solaris`, `termux` | | `little_endian`, `big_endian` | `js_node`, `js_browser`, `js_freestanding` |
+| `serenity`, `vinix`, `plan9` | | | `autofree`, `native`, `wasm32` |
+
+## Custom flags with `-d`
+
+Pass `-d flagname` (or `-d flagname=value`) to the compiler, then check for it with `$if flagname ? {}`. The `?` suffix is required for custom flags.
+
+```v
+fn main() {
+	$if trace_logs ? {
+		println('Tracing is enabled')
+	}
+	println('hi')
+}
+```
+
+```bash
+v run example.v              # trace block is excluded
+v -d trace_logs run example.v # trace block is included
+```
+
+### Conditional functions
+
+Apply the `@[if flagname ?]` attribute to a function to exclude the function and all its call sites when the flag is absent:
+
+```v
+@[if trace_logs ?]
+fn elog(s string) {
+	eprintln(s)
+}
+
+fn main() {
+	elog('starting') // call is a no-op unless -d trace_logs is passed
+	println('hi')
+	elog('done')
+}
+```
+
+### Producing multiple executables from one codebase
+
+```v
+fn act_as_client() { /* ... */ }
+fn act_as_server() { /* ... */ }
+
+fn main() {
+	$if as_client ? {
+		act_as_client()
+	}
+	$if as_server ? {
+		act_as_server()
+	}
+}
+```
+
+```bash
+v -d as_client -o client.exe .
+v -d as_server -o server.exe .
+```
+
+## Compile-time pseudo variables
+
+V substitutes these `@`-prefixed identifiers at compile time:
+
+<AccordionGroup>
+  <Accordion title="Source location">
+    | Variable | Value |
+    |----------|-------|
+    | `@FN` | Current function name |
+    | `@METHOD` | `ReceiverType.MethodName` |
+    | `@MOD` | Current module name |
+    | `@STRUCT` | Current struct name |
+    | `@FILE` | Absolute path to the current source file |
+    | `@DIR` | Absolute path to the folder containing the source file |
+    | `@LINE` | Line number (as a string) |
+    | `@COLUMN` | Column number (as a string) |
+    | `@FILE_LINE` | Relative path and line, e.g. `src/main.v:42` |
+    | `@LOCATION` | File, line, and current type + method — good for logging |
+  </Accordion>
+  <Accordion title="Compiler and build">
+    | Variable | Value |
+    |----------|-------|
+    | `@VEXE` | Path to the V compiler executable |
+    | `@VEXEROOT` | Folder containing the V executable |
+    | `@VHASH` | Shortened commit hash of the compiler |
+    | `@VCURRENTHASH` | Hash that updates on local modifications |
+    | `@VMOD_FILE` | Contents of the nearest `v.mod` file |
+    | `@VMODHASH` | Commit hash from the nearest `.git` directory |
+    | `@VMODROOT` | Folder containing the nearest `v.mod` |
+    | `@BUILD_DATE` | UTC build date, e.g. `2024-09-13` |
+    | `@BUILD_TIME` | UTC build time, e.g. `12:32:07` |
+    | `@BUILD_TIMESTAMP` | Unix timestamp of the build |
+    | `@OS` | OS name, e.g. `linux` |
+    | `@CCOMPILER` | C compiler in use, e.g. `gcc` |
+    | `@BACKEND` | Backend in use, e.g. `c` |
+    | `@PLATFORM` | Platform, e.g. `amd64` |
+  </Accordion>
+</AccordionGroup>
+
+### Usage examples
+
+Log the current location for debugging:
+
+```v
+eprintln(@LOCATION)
+```
+
+Print the time the binary was compiled:
+
+```v
+import time
+
+println('Compiled at ${time.unix(@BUILD_TIMESTAMP.i64()).format_ss_milli()}')
+```
+
+Read the module name and version from `v.mod`:
+
+```v
+import v.vmod
+
+vm := vmod.decode(@VMOD_FILE)!
+eprintln('${vm.name} ${vm.version}')
+```
+
+<Note>
+  `@BUILD_DATE`, `@BUILD_TIME`, and `@BUILD_TIMESTAMP` are in UTC. Set the `SOURCE_DATE_EPOCH` environment variable to a Unix timestamp to override them for reproducible builds.
+</Note>
+
+## `$env` — read environment variables at compile time
+
+`$env('VAR')` reads an environment variable when the compiler runs, not when the program runs:
+
+```v
+module main
+
+fn main() {
+	compile_time_env := $env('ENV_VAR')
+	println(compile_time_env) // value is baked into the binary
+}
+```
+
+You can also use `$env` in `#flag` and `#include` directives:
+
+```v
+#flag linux -I $env('JAVA_HOME')/include
+```
+
+## `$d` — compile-time defines
+
+`$d('ident', default)` reads a value passed via `-d ident=value`, falling back to `default` when the flag is absent:
+
+```v
+module main
+
+const my_i64 = $d('my_i64', 1024)
+
+fn main() {
+	compile_time_value := $d('my_string', 'V')
+	println(compile_time_value) // V (or the -d override)
+	println(my_i64)             // 1024 (or the -d override)
+}
+```
+
+```bash
+v run .                                    # prints: V / 1024
+v -d my_i64=4096 -d my_string="V rocks" run .  # prints: V rocks / 4096
+```
+
+Supported default types: `bool`, `i64` integers, `f64` floats, `string`, and `rune` (character) literals.
+
+Use `$d` inside `$if` to toggle code sections:
+
+```v
+$if $d('enable_feature', false) {
+	println('feature is on')
+}
+```
+
+## `$embed_file` — embed files into the binary
+
+```v
+import os
+
+fn main() {
+	embedded_file := $embed_file('v.png')
+	os.write_file('exported.png', embedded_file.to_string())!
+}
+```
+
+`$embed_file` returns an `EmbedFileData` object. Use `.to_string()` for text content or `.to_bytes()` for binary content.
+
+Paths can be absolute, relative to the source file, or use pseudo variables:
+
+```v
+logo := $embed_file('@VEXEROOT/examples/assets/logo.png')
+```
+
+Enable zlib compression for text assets when building with `-prod`:
+
+```v
+embedded_file := $embed_file('x.css', .zlib)
+```
+
+<Tip>
+  Pass `-d embed_only_metadata` during development to load the file from disk at runtime instead of embedding it. This lets you edit assets without recompiling. In production builds (without the flag), the file is always embedded and `.data()` never performs I/O.
+</Tip>
+
+## `$compile_error` and `$compile_warn`
+
+Emit custom errors or warnings at compile time:
+
+```v
+$if linux {
+	$compile_error('Linux is not supported by this module')
+}
+
+$if !windows {
+	$compile_warn('This module is optimized for Windows')
+}
+```
+
+## `$for` — compile-time reflection
+
+`$for` iterates over type metadata at compile time. The loop is fully unrolled by the compiler — there is no runtime loop.
+
+### Iterating struct fields
+
+```v
+struct User {
+	name string
+	age  int
+}
+
+fn main() {
+	$for field in User.fields {
+		$if field.typ is string {
+			println('${field.name} is a string field')
+		}
+	}
+}
+// name is a string field
+```
+
+### Iterating struct methods
+
+```v
+struct Foo {}
+
+fn (f Foo) greet() string { return 'hello' }
+fn (f Foo) count() int    { return 42 }
+
+fn main() {
+	foo := Foo{}
+	$for m in Foo.methods {
+		$if m.return_type is string {
+			println('${m.name} -> ${foo.$method()}')
+		}
+	}
+}
+// greet -> hello
+```
+
+### Iterating enum values
+
+```v
+enum Color {
+	red   @[RED]
+	blue  @[BLUE]
+}
+
+fn main() {
+	$for e in Color.values {
+		println('${e.name}: ${e.attrs}')
+	}
+}
+// red: ['RED']
+// blue: ['BLUE']
+```
+
+### Iterating sum type variants
+
+```v
+type MySum = int | string
+
+fn main() {
+	$for v in MySum.variants {
+		$if v.typ is int    { println('has int') }
+		$if v.typ is string { println('has string') }
+	}
+}
+// has int
+// has string
+```
+
+### Compile-time type groups in `$if`
+
+Inside `$for` blocks (and generic functions), use compile-time type groups to branch on categories of types:
+
+```v
+$for field in MyStruct.fields {
+	$if field.typ is $int   { println('integer field: ${field.name}') }
+	$if field.typ is $float { println('float field: ${field.name}') }
+	$if field.typ is $array { println('array field: ${field.name}') }
+}
+```
+
+## Environment-specific files
+
+Instead of wrapping an entire file in `$if`, name the file with a platform or flag suffix. V automatically includes or excludes it during compilation.
+
+<AccordionGroup>
+  <Accordion title="Backend-specific files">
+    | Suffix | When included |
+    |--------|---------------|
+    | `.c.v` | C backend only |
+    | `.js.v` | JavaScript backend only |
+    | `.native.v` | Native backend only |
+  </Accordion>
+  <Accordion title="OS-specific files">
+    | Suffix | When included |
+    |--------|---------------|
+    | `_windows.c.v` | Windows only |
+    | `_linux.c.v` | Linux only |
+    | `_nix.c.v` | All Unix-like systems |
+    | `_default.c.v` | When no more specific file matches |
+  </Accordion>
+  <Accordion title="Flag-specific files">
+    | Suffix | When included |
+    |--------|---------------|
+    | `_d_customflag.v` | Only when `-d customflag` is passed |
+    | `_notd_customflag.v` | Only when `-d customflag` is NOT passed |
+  </Accordion>
+</AccordionGroup>
+
+### Example: platform-specific messages
+
+`main.v`:
+
+```v
+module main
+fn main() { println(message) }
+```
+
+`main_default.c.v`:
+
+```v
+module main
+const message = 'Hello world'
+```
+
+`main_linux.c.v`:
+
+```v
+module main
+const message = 'Hello linux'
+```
+
+`main_windows.c.v`:
+
+```v
+module main
+const message = 'Hello windows'
+```
+
+Compiling for Linux produces `Hello linux`; for Windows, `Hello windows`; for anything else, `Hello world`.
+
+<Warning>
+  Combinatorial suffixes like `_d_customflag_linux.c.v` are not supported. If you need a custom-flag file with platform-specific code, use `_d_customflag.v` and add `$if linux {}` blocks inside it.
+</Warning>

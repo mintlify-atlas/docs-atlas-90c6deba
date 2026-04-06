@@ -1,0 +1,305 @@
+---
+title: "os — Operating System"
+description: "File I/O, directory management, environment variables, process execution, and cross-platform path utilities."
+---
+
+The `os` module is V's interface to the operating system. It covers reading and writing files, navigating the filesystem, spawning processes, querying environment variables, and more.
+
+```v
+import os
+```
+
+## File operations
+
+### Reading files
+
+```v
+// Read entire file contents as a string
+content := os.read_file('README.md') or {
+    eprintln('Error: ${err}')
+    return
+}
+println(content)
+
+// Read file as an array of lines
+lines := os.read_lines('data.txt') or { return }
+for line in lines {
+    println(line)
+}
+
+// Read file as raw bytes
+bytes := os.read_bytes('image.png') or { return }
+println('Size: ${bytes.len} bytes')
+```
+
+**Signatures:**
+
+```v
+pub fn read_file(path string) !string
+pub fn read_lines(path string) ![]string
+pub fn read_bytes(path string) ![]u8
+```
+
+### Writing files
+
+```v
+// Write a string to a file (creates or overwrites)
+os.write_file('output.txt', 'Hello, V!') or { panic(err) }
+
+// Write an array of lines (joined by \n)
+os.write_lines('log.txt', ['line one', 'line two']) or { panic(err) }
+```
+
+**Signatures:**
+
+```v
+pub fn write_file(path string, text string) !
+pub fn write_lines(path string, lines []string) !
+pub fn write_bytes(path string, bytes []u8) !
+```
+
+### Opening files manually
+
+Use `os.open` for reading or `os.create` for writing when you need a file handle.
+
+```v
+// Open for reading
+mut f := os.open('data.csv') or { panic(err) }
+defer { f.close() }
+
+// Create / overwrite for writing
+mut out := os.create('result.txt') or { panic(err) }
+defer { out.close() }
+out.writeln('done')!
+```
+
+**Signatures:**
+
+```v
+pub fn open(path string) !File
+pub fn create(path string) !File
+```
+
+### Removing files
+
+```v
+os.remove('temp.txt') or { eprintln('Could not remove: ${err}') }
+```
+
+**Signature:**
+
+```v
+pub fn rm(path string) !
+```
+
+<Note>
+  `os.remove` is an alias for `os.rm`. Both propagate errors using V's result
+  type — always handle them with `or {}` or `!`.
+</Note>
+
+---
+
+## Directory operations
+
+```v
+// Create a directory
+os.mkdir('logs', os.MkdirParams{}) or { panic(err) }
+
+// Create a directory and all intermediate parents
+os.mkdir_all('a/b/c', os.MkdirParams{}) or { panic(err) }
+
+// List directory entries
+entries := os.ls('/tmp') or { return }
+for entry in entries {
+    println(entry)
+}
+
+// Change working directory
+os.chdir('/tmp') or { panic(err) }
+
+// Get current working directory
+cwd := os.getwd()
+println(cwd)
+
+// Remove an empty directory
+os.rmdir('old_dir') or {}
+
+// Remove a directory tree recursively
+os.rmdir_all('build/') or {}
+```
+
+**Signatures:**
+
+```v
+pub fn mkdir(path string, params MkdirParams) !
+pub fn mkdir_all(opath string, params MkdirParams) !
+pub fn ls(path string) ![]string
+pub fn chdir(path string) !
+pub fn getwd() string
+pub fn rmdir(path string) !
+pub fn rmdir_all(path string) !
+```
+
+---
+
+## Path utilities
+
+```v
+path := os.join_path('/home/user', 'projects', 'myapp')
+// → '/home/user/projects/myapp'
+
+println(os.exists('/etc/hosts'))      // true
+println(os.is_file('/etc/hosts'))     // true
+println(os.is_dir('/etc'))            // true
+
+println(os.file_ext('archive.tar.gz'))  // '.gz'
+println(os.base('/home/user/file.v'))   // 'file.v'
+println(os.dir('/home/user/file.v'))    // '/home/user'
+```
+
+**Signatures:**
+
+```v
+pub fn join_path(base string, dirs ...string) string
+pub fn exists(path string) bool
+pub fn is_file(path string) bool
+pub fn is_dir(path string) bool
+pub fn file_ext(opath string) string
+pub fn base(path string) string
+pub fn dir(path string) string
+```
+
+---
+
+## Process execution
+
+### Running a command and capturing output
+
+```v
+result := os.execute('git status')
+if result.exit_code == 0 {
+    println(result.output)
+} else {
+    eprintln('Failed: ${result.output}')
+}
+```
+
+### Running a command without capturing output
+
+```v
+exit_code := os.system('make build')
+println('Exit code: ${exit_code}')
+```
+
+**Signatures:**
+
+```v
+pub fn execute(cmd string) Result
+pub fn system(cmd string) int
+
+pub struct Result {
+pub:
+    exit_code int
+    output    string
+}
+```
+
+### Process arguments and exit
+
+```v
+// os.args holds the command-line arguments
+println(os.args) // ['./myapp', 'arg1', 'arg2']
+
+// Exit the process with a status code
+os.exit(1)
+```
+
+---
+
+## Environment variables
+
+```v
+home := os.getenv('HOME')
+println(home)
+
+// Returns an option — safe when the variable might not exist
+if val := os.getenv_opt('MY_VAR') {
+    println('MY_VAR = ${val}')
+}
+
+// Set an environment variable
+os.setenv('DEBUG', '1', true) // overwrite = true
+```
+
+**Signatures:**
+
+```v
+pub fn getenv(key string) string
+pub fn getenv_opt(key string) ?string
+pub fn setenv(name string, value string, overwrite bool) int
+```
+
+---
+
+## User input
+
+```v
+name := os.input('Enter your name: ')
+println('Hello, ${name}!')
+
+// Returns an option if EOF is reached
+if line := os.input_opt('> ') {
+    println(line)
+}
+```
+
+**Signatures:**
+
+```v
+pub fn input(prompt string) string
+pub fn input_opt(prompt string) ?string
+```
+
+---
+
+## Common patterns
+
+<CodeGroup>
+
+```v Read and process a file
+import os
+
+fn main() {
+    lines := os.read_lines('data.txt') or {
+        eprintln('Cannot read file: ${err}')
+        return
+    }
+    for i, line in lines {
+        println('${i + 1}: ${line}')
+    }
+}
+```
+
+```v List a directory recursively
+import os
+
+fn main() {
+    os.walk('/tmp', fn (path string) {
+        println(path)
+    })
+}
+```
+
+```v Write output to a file
+import os
+
+fn main() {
+    mut f := os.create('output.txt') or { panic(err) }
+    defer { f.close() }
+    for i in 0..10 {
+        f.writeln('Line ${i}')!
+    }
+}
+```
+
+</CodeGroup>

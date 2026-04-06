@@ -1,0 +1,260 @@
+---
+title: "Cross-compilation"
+description: "Compile V programs for different operating systems, architectures, and backends including JavaScript, WebAssembly, and native machine code."
+---
+
+V supports cross-compilation out of the box for Windows, Linux, FreeBSD, and more.
+You can also target JavaScript, WebAssembly, and alternative backends from the same source.
+
+## Basic cross-compilation
+
+Pass `-os` to target a different operating system:
+
+```bash
+v -os windows .
+v -os linux .
+v -os freebsd .
+v -os macos .
+v -os android .
+```
+
+<Warning>
+Cross-compiling to macOS from another OS is not currently supported. Cross-compiling a
+Windows binary on Linux requires MinGW-w64.
+
+Install MinGW-w64 on Ubuntu/Debian:
+```bash
+sudo apt install gcc-mingw-w64-x86-64
+```
+
+Install on Arch:
+```bash
+sudo pacman -S mingw-w64-gcc
+```
+</Warning>
+
+If your program has no C library dependencies, this is all you need. It works for GUI
+apps using the `ui` module and graphical apps using `gg`.
+
+## Architecture targeting
+
+Use `-arch` to target a specific CPU architecture:
+
+```bash
+v -os linux -arch arm64 myapp.v
+v -os linux -arch amd64 myapp.v
+```
+
+## Selecting a C compiler
+
+Use `-cc` to specify the cross compiler:
+
+```bash
+v -os linux -cc cosmocc .
+```
+
+You can also set the `VCROSS_COMPILER_NAME` environment variable to avoid specifying
+it on every build.
+
+## Static binaries with Alpine Linux
+
+The most reliable way to produce a fully static binary (no shared library dependencies)
+is to build inside an Alpine Linux Docker container. Alpine uses musl libc, which
+supports static linking cleanly.
+
+<Steps>
+  <Step title="Write a Dockerfile">
+    ```dockerfile
+    FROM alpine:3.19
+
+    RUN apk add --no-cache git gcc musl-dev
+
+    # Install V
+    RUN git clone https://github.com/vlang/v /opt/v && \
+        cd /opt/v && make && ln -s /opt/v/v /usr/local/bin/v
+
+    WORKDIR /app
+    COPY . .
+
+    RUN v -cflags -static -prod -o myapp .
+    ```
+  </Step>
+  <Step title="Build the image and extract the binary">
+    ```bash
+    docker build -t myapp-builder .
+    docker create --name tmp myapp-builder
+    docker cp tmp:/app/myapp ./myapp
+    docker rm tmp
+    ```
+  </Step>
+  <Step title="Verify the binary is static">
+    ```bash
+    file myapp
+    # myapp: ELF 64-bit LSB executable, x86-64, statically linked
+    ldd myapp
+    # not a dynamic executable
+    ```
+  </Step>
+</Steps>
+
+The resulting binary runs on any Linux system regardless of the installed libc version,
+and is suitable for minimal container images (e.g. `FROM scratch`).
+
+<Tip>
+Use `-cflags -static` to request static linking. Combine with `-prod` for an optimized,
+stripped binary.
+</Tip>
+
+## Alternative backends
+
+V supports multiple compilation backends beyond the default C backend.
+
+### JavaScript
+
+Compile to JavaScript for browser or Node.js environments:
+
+```bash
+# Node.js output
+v -b js -o output.js myapp.v
+
+# With source maps for debugging
+v -b js -sourcemap myapp.v -o myapp.js
+```
+
+Use compile-time flags in source to target specific JavaScript environments:
+
+```v ignore
+$if js_node {
+    // Node.js specific code
+}
+$if js_browser {
+    // Browser specific code
+}
+```
+
+For all JS build options:
+
+```bash
+v help build-js
+```
+
+### WebAssembly
+
+Compile to WebAssembly for running in browsers or WASI runtimes:
+
+```bash
+v -b wasm -o output.wasm myapp.v
+```
+
+Target WASI (WebAssembly System Interface):
+
+```bash
+v -b wasm -d wasm32_wasi -o output.wasm myapp.v
+```
+
+Target Emscripten:
+
+```bash
+v -b wasm -d wasm32_emscripten -o output.wasm myapp.v
+```
+
+### Native backend (experimental)
+
+The native backend generates machine code directly without a C compiler intermediate step.
+It is experimental and does not yet support the full language.
+
+```bash
+v -b native -o myapp myapp.v
+```
+
+<Warning>
+There is currently no debugger support for binaries produced by the native backend.
+</Warning>
+
+## Environment-specific source files
+
+V compiles different files depending on the target OS or backend. This lets you provide
+platform-specific implementations without `$if` blocks throughout your code.
+
+| File suffix | Compiled when |
+|-------------|--------------|
+| `*.c.v` | C backend only |
+| `*.js.v` | JavaScript backend only |
+| `*.native.v` | Native backend only |
+| `*.wasm.v` | WebAssembly backend only |
+| `*_linux.c.v` | Compiling for Linux |
+| `*_windows.c.v` | Compiling for Windows |
+| `*_macos.c.v` | Compiling for macOS |
+| `*_nix.c.v` | Any non-Windows (Unix-like) system |
+| `*_default.c.v` | Fallback when no specific OS file exists |
+| `*_d_myflag.v` | When `-d myflag` is passed |
+| `*_notd_myflag.v` | When `-d myflag` is NOT passed |
+
+### Example: per-platform messages
+
+```
+main.v
+main_default.c.v
+main_linux.c.v
+main_windows.c.v
+```
+
+```v ignore
+// main.v
+module main
+fn main() { println(message) }
+```
+
+```v ignore
+// main_default.c.v
+module main
+const message = 'Hello world'
+```
+
+```v ignore
+// main_linux.c.v
+module main
+const message = 'Hello linux'
+```
+
+```v ignore
+// main_windows.c.v
+module main
+const message = 'Hello windows'
+```
+
+<Note>
+Do not combine OS and custom flag suffixes like `_d_flag_linux.c.v` — that pattern is not
+supported. Use a `_d_flag.v` file and put `$if linux { }` blocks inside it.
+</Note>
+
+## Compile-time OS detection
+
+For smaller differences, use `$if` blocks inside a single file:
+
+```v ignore
+fn platform_info() string {
+    $if windows {
+        return 'Windows'
+    } $else $if linux {
+        return 'Linux'
+    } $else $if macos {
+        return 'macOS'
+    } $else {
+        return 'Other'
+    }
+}
+```
+
+## Compile-time flags reference
+
+| Flag | Description |
+|------|-------------|
+| `-os <target>` | Target OS: `windows`, `linux`, `macos`, `freebsd`, `android`, etc. |
+| `-arch <arch>` | Target architecture: `amd64`, `arm64`, `arm32`, `rv64`, etc. |
+| `-b <backend>` | Backend: `c` (default), `js`, `wasm`, `native` |
+| `-cc <compiler>` | C compiler to use (e.g. `clang`, `gcc`, `cosmocc`) |
+| `-cflags <flags>` | Additional flags passed to the C compiler |
+| `-ldflags <flags>` | Additional flags passed to the C linker |
+| `-prod` | Optimized production build |
+| `-cflags -static` | Statically link the binary |

@@ -1,0 +1,206 @@
+---
+title: "strings — String Utilities"
+description: "strings.Builder for efficient string construction, plus V's built-in string type methods."
+---
+
+The `strings` module provides utilities that complement V's built-in `string` type. Its most important export is `strings.Builder` — an efficient buffer for assembling large strings without repeated allocations.
+
+```v
+import strings
+```
+
+<Note>
+  Most everyday string operations (`.contains()`, `.split()`, `.replace()`,
+  etc.) are methods on V's **built-in `string` type** — they require no import.
+  `strings.Builder` is the main reason to `import strings`.
+</Note>
+
+---
+
+## strings.Builder
+
+`strings.Builder` is a byte buffer optimised for appending many small strings. It avoids the repeated allocations that occur when concatenating strings with `+`.
+
+```v
+import strings
+
+mut b := strings.new_builder(256) // initial capacity hint
+b.write_string('Hello')
+b.write_string(', ')
+b.write_string('World')
+b.writeln('!')           // appends string + newline
+result := b.str()        // consumes the builder, returns a string
+println(result)          // Hello, World!\n
+```
+
+### Constructor
+
+```v
+pub fn new_builder(initial_size int) Builder
+```
+
+### Key methods
+
+| Method | Description |
+|--------|-------------|
+| `write_string(s string)` | Append a string |
+| `writeln(s string)` | Append a string followed by `\n` |
+| `write_u8(data u8)` | Append a single byte |
+| `write_rune(r rune)` | Append a single Unicode code point |
+| `write_decimal(n i64)` | Append the decimal representation of an integer (no allocation) |
+| `str() string` | Consume the builder and return the accumulated string |
+| `len int` | Current number of bytes written (field, not method) |
+| `go_back(n int)` | Discard the last `n` bytes |
+| `cut_last(n int) string` | Remove and return the last `n` bytes |
+| `clear()` | Reset to an empty state (length 0, capacity retained) |
+
+**Full signatures:**
+
+```v
+pub fn (mut b Builder) write_string(s string)
+pub fn (mut b Builder) writeln(s string)
+pub fn (mut b Builder) write_u8(data u8)
+pub fn (mut b Builder) write_rune(r rune)
+pub fn (mut b Builder) write_decimal(n i64)
+pub fn (mut b Builder) str() string
+pub fn (mut b Builder) go_back(n int)
+pub fn (mut b Builder) cut_last(n int) string
+pub fn (mut b Builder) clear()
+```
+
+### Example: building a CSV row
+
+```v
+import strings
+
+fn row_to_csv(fields []string) string {
+    mut b := strings.new_builder(fields.len * 16)
+    for i, f in fields {
+        if i > 0 {
+            b.write_u8(`,`)
+        }
+        b.write_string(f)
+    }
+    return b.str()
+}
+
+fn main() {
+    println(row_to_csv(['Alice', '30', 'Engineer']))
+    // Alice,30,Engineer
+}
+```
+
+---
+
+## Built-in string methods
+
+These methods are on the built-in `string` type — **no import needed**.
+
+### Searching & testing
+
+```v
+s := 'Hello, World!'
+
+println(s.contains('World'))      // true
+println(s.starts_with('Hello'))   // true
+println(s.ends_with('!'))         // true
+println(s.count('l'))             // 3
+
+// First occurrence index (-1 if not found)
+println(s.index('o') or { -1 })   // 4
+
+// Last occurrence index (-1 if not found)
+println(s.last_index('o') or { -1 }) // 8
+```
+
+### Case conversion
+
+```v
+println('hello'.to_upper()) // HELLO
+println('HELLO'.to_lower()) // hello
+```
+
+### Trimming
+
+```v
+println('  hello  '.trim_space())         // 'hello'
+println('***hello***'.trim('*'))          // 'hello'
+println('hello world'.trim_left('helo')) // ' world'
+println('hello world'.trim_right('drlo w')) // 'hello'
+```
+
+### Splitting & joining
+
+```v
+parts := 'a,b,c'.split(',')
+println(parts) // ['a', 'b', 'c']
+
+// Limit the number of splits
+head := 'a:b:c:d'.split_nth(':', 2)
+println(head) // ['a', 'b:c:d']
+
+// Join an array of strings
+joined := ['x', 'y', 'z'].join('-')
+println(joined) // x-y-z
+```
+
+### Replacing
+
+```v
+println('foo bar foo'.replace('foo', 'baz'))  // 'baz bar baz'
+
+// Replace only the first occurrence
+println('aaa'.replace_once('a', 'b'))         // 'baa'
+```
+
+### Bytes & runes
+
+```v
+s := 'café'
+println(s.bytes())  // raw UTF-8 bytes as []u8
+println(s.runes())  // Unicode code points as []rune
+println(s.len)      // byte length (5 for 'café' — é is 2 bytes)
+println(s.runes().len) // character count (4)
+```
+
+### String interpolation
+
+V uses `${}` inside single-quoted strings for interpolation. No import is required.
+
+```v
+name := 'Alice'
+age  := 30
+println('Name: ${name}, Age: ${age}')
+
+// Format verbs work inside interpolation
+pi := 3.14159
+println('Pi is approximately ${pi:.2f}')  // Pi is approximately 3.14
+```
+
+---
+
+## Quick reference
+
+| Operation | Example |
+|-----------|---------|
+| Contains substring | `s.contains('foo')` |
+| Starts with | `s.starts_with('http')` |
+| Ends with | `s.ends_with('.v')` |
+| To uppercase | `s.to_upper()` |
+| To lowercase | `s.to_lower()` |
+| Trim whitespace | `s.trim_space()` |
+| Trim characters | `s.trim('xyz')` |
+| Split | `s.split(',')` |
+| Join | `arr.join(', ')` |
+| Replace all | `s.replace('a', 'b')` |
+| Count occurrences | `s.count('x')` |
+| First index | `s.index('x') or { -1 }` |
+| Last index | `s.last_index('x') or { -1 }` |
+| Raw bytes | `s.bytes()` |
+| Unicode runes | `s.runes()` |
+
+<Tip>
+  Prefer `strings.Builder` over repeated `+=` concatenation inside loops.
+  Each `+=` allocates a new string; a `Builder` amortises allocations over
+  many writes.
+</Tip>
